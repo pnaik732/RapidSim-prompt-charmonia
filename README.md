@@ -23,7 +23,7 @@ There are some subdirectories where there is code that can be compiled with `sco
 
 In arXiv:2102.07729, I mention very briefly the lack of arbitrary phases between $D^{\*} \overline{D}$ and $D \overline{D}{}^{\*}$ in $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ , based on some comments and equations referenced that appear earlier in the note. 
 
-In Appendix B.1 of arXiv:2102.07729, I define the amplitude formalism used in terms of B-W propagators, barrier factors, and spin factors. There is some discussion of spin projection operators toward Eq. (B.7). Appendix B.2 draws on the generic setup from Appendix B.1 and defines an amplitude model of $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ . Note that this model includes both Spin 0 and Spin 2 possibilities for the D*D orbital angular momentum. (Spin 2 in principle though should be suppressed due to limited extra energy in the system.)
+In Appendix B.1 of arXiv:2102.07729, I define the amplitude formalism used in terms of B-W propagators, barrier factors, and spin factors. There is some discussion of spin projection operators toward Eq. (B.7). Appendix B.2 draws on the generic setup from Appendix B.1 and defines an amplitude model of $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ . Note that this model includes both Spin 0 and Spin 2 possibilities for the D*D orbital angular momentum. (Spin 2 in principle should be suppressed due to limited extra energy in the $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ system.)
 
 
 All output `*.root` and `*.pdf` files after running RapidSim and/or EvtGen have been removed to limit the size of this git repository. However log files still remain, where available.
