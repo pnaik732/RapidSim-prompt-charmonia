@@ -22,7 +22,7 @@ In addition to uniform ("PHSP", in quotes because this neglects spin) and $D^{*}
 
 There are some subdirectories where there is code that can be compiled with `scons`. Two of these should run EvtGen once the model is installed and can make a tuple, plots etc. The other does not use EvtGen but instead uses qft++, as a cross check of the EvtGen tensor implementation of the spin factors. 
 
-In my paper (arXiv:2102.07729, above), I mention very briefly the lack of arbitrary phases between $D^{\*} \overline{D}$ and $D \overline{D}{}^{\*}$ in $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ , based on some comments and equations referenced that appear earlier in the note. 
+In arXiv:2102.07729, I mention very briefly the lack of arbitrary phases between $D^{\*} \overline{D}$ and $D \overline{D}{}^{\*}$ in $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ , based on some comments and equations referenced that appear earlier in the note. 
 
 In Appendix B.1 of arXiv:2102.07729, I define the amplitude formalism used in terms of B-W propagators, barrier factors, and spin factors. There is some discussion of spin projection operators toward Eq. (B.7). Appendix B.2 draws on the generic setup from Appendix B.1 and defines an amplitude model of $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ . Note that this model includes both Spin 0 and Spin 2 possibilities for the D*D orbital angular momentum. (Spin 2 in principle though should be suppressed due to limited extra energy in the system.)
 
