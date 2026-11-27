@@ -4,12 +4,10 @@ Code used to generate D0 anti-D0 decays coming from prompt psi(3770) and chi_c1(
 
 The code was used in the paper: <br>
 "Novel correlated D0 anti-D0 systems for c/b physics and tests of T/CPT" <br>
-JHEP 03 (2023) 038 <br>
-https://doi.org/10.1007/JHEP03%282023%29038 <br>
-arXiv:2102.07729 [hep-ph] <br>
-https://doi.org/10.48550/arXiv.2102.07729 
+JHEP 03 (2023) 038 / arXiv:2102.07729 [hep-ph] <br>
+https://doi.org/10.1007/JHEP03%282023%29038 / https://doi.org/10.48550/arXiv.2102.07729 
 
-In https://arxiv.org/pdf/2102.07729 I mention very briefly the lack of arbitrary phases between D\*D and DD\*, based on some comments and equations referenced that appear earlier in the note. 
+In that paper, I mention very briefly the lack of arbitrary phases between D\*D and DD\* in $\chi_{c1}(3872) \to D\bar{D}\pi^0$, based on some comments and equations referenced that appear earlier in the note. 
 
 In Appendix B.1 I define the amplitude formalism used in terms of B-W propagators, barrier factors, and spin factors. There is some discussion of spin projection operators toward Eq. (B.7). Appendix B.2 draws on the generic setup from Appendix B.1 and defines an amplitude model of chi_c1(3872) to DDbarpi0. Note that this model includes both Spin 0 and Spin 2 possibilities for the D*D orbital angular momentum. (Spin 2 in principle though should be suppressed due to limited extra energy in the system.)
 
