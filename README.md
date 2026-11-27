@@ -3,8 +3,7 @@
 
 Code used to generate $D^{0} \overline{D}{}^{0}$ decays coming from prompt $\psi(3770)$ and $\chi_{c1}(3872)$ states within RapidSim (LHCb fast pseudo-detector simulation), from 14 TeV $pp$ collisions.
 
-The code was used in the paper: <br>
-"Novel correlated $D^{0} \overline{D}{}^{0}$ systems for $c/b$ physics and tests of $T/CPT$" <br>
+The code was used in the paper "Novel correlated $D^{0} \overline{D}{}^{0}$ systems for $c/b$ physics and tests of $T/CPT$"
 - [JHEP 03 (2023) 038](https://doi.org/10.1007/JHEP03%282023%29038) 
 - [arXiv:2102.07729 [hep-ph]](https://doi.org/10.48550/arXiv.2102.07729)
 
