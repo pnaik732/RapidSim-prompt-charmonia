@@ -20,7 +20,7 @@ These changed and new files have been uploaded to this git repository (in the Ra
 
 In addition to uniform ("PHSP", in quotes because this neglects spin) and $D^{*} \overline{D}, D \overline{D}{}^{\*}$ (VVS) decay models, a $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ amplitude (Dalitz plot) decay model is used in the paper. The model and files used to test the model can be found in the EvtGen directory of this git repository. I used EvtGen `R01-07-00`. Note that you will have to book the model by editing `EvtModelReg.cpp` in your installation of EvtGen.
 
-There are some subdirectories where there is code that can be compiled with `scons`. Two of these should run EvtGen once the model is installed and can make a tuple, plots etc. The other does not use EvtGen but instead uses qft++. 
+There are some subdirectories where there is code that can be compiled with `scons`. Two of these should run EvtGen once the model is installed and can make a tuple, plots etc. The other does not use EvtGen but instead uses qft++, as a cross check of the EvtGen tensor implementation of the spin factors. 
 
 In my paper (arXiv:2102.07729, above), I mention very briefly the lack of arbitrary phases between $D^{\*} \overline{D}$ and $D \overline{D}{}^{\*}$ in $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ , based on some comments and equations referenced that appear earlier in the note. 
 
