@@ -5,11 +5,11 @@ Code used to generate $D^{0} \overline{D}{}^{0}$ decays coming from prompt $\psi
 
 The code was used in the paper: <br>
 "Novel correlated $D^{0} \overline{D}{}^{0}$ systems for $c/b$ physics and tests of $T/CPT$" <br>
-JHEP 03 (2023) 038 / arXiv:2102.07729 [hep-ph] <br>
-https://doi.org/10.1007/JHEP03%282023%29038 / https://doi.org/10.48550/arXiv.2102.07729 
+- [JHEP 03 (2023) 038](https://doi.org/10.1007/JHEP03%282023%29038) 
+- [arXiv:2102.07729 [hep-ph]](https://doi.org/10.48550/arXiv.2102.07729)
 
 
-I used RapidSim to generate these decays (unfortunately it is hard to tell exactly which version, as of 2026 the CMakeLists.txt file continues to say 1.4.0 even though the version numbers have since advanced; based on a search through [RapidSim](https://github.com/lhcb/RapidSim) git commits though, I believe it is RapidSim tagged v1.5). 
+I used RapidSim to generate these decays (unfortunately it is hard to tell exactly which version, as of 2026 the CMakeLists.txt file continues to say 1.4.0 even though the version numbers have since advanced; based on a search through RapidSim git commits though, I believe it is RapidSim tagged v1.5). 
 
 However, I changed `src/RapidParticleData.cc` and `src/RapidParticleData.h` to allow for a uniform (UNI) $D^{0} \overline{D}{}^{0}$ distribution to be produced, and I changed `config/particles.dat` to setup the $\chi_{c1}(3872)$  and $\psi(3770)$ and UNI particle parameters. <br>
 
@@ -30,14 +30,14 @@ In Appendix B.1 of arXiv:2102.07729, I define the amplitude formalism used in te
 All output `*.root` and `*.pdf` files after running RapidSim and/or EvtGen have been removed to limit the size of this git repository. However log files still remain, where available.
 
 RapidSim 
-- Paper https://arxiv.org/abs/1612.07489
-- Web page: https://github.com/lhcb/RapidSim <br>
+- [Paper](https://arxiv.org/abs/1612.07489)
+- [Web page](https://github.com/lhcb/RapidSim) 
 EvtGen
-- Paper https://evtgen.hepforge.org/doc/EvtGenGuide.pdf
-- Web page (if needed, now "included" with RapidSim): https://evtgen.hepforge.org/ <br>
+- [Paper](https://evtgen.hepforge.org/doc/EvtGenGuide.pdf) 
+- [Web page](https://evtgen.hepforge.org/) (if needed, now "included" with RapidSim)
 qft++
-- PAPER: https://arxiv.org/pdf/0805.2956)
-- WEB page: https://github.com/jdalseno/qft
+- [Paper](https://arxiv.org/pdf/0805.2956) 
+- [Web page](https://github.com/jdalseno/qft) 
 
 
 Information about `scons`: https://scons.org/
