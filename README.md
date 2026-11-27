@@ -31,10 +31,12 @@ All output `*.root` and `*.pdf` files after running RapidSim and/or EvtGen have 
 
 RapidSim 
 - [Paper](https://arxiv.org/abs/1612.07489)
-- [Web page](https://github.com/lhcb/RapidSim) 
+- [Web page](https://github.com/lhcb/RapidSim)
+
 EvtGen
 - [Paper](https://evtgen.hepforge.org/doc/EvtGenGuide.pdf) 
 - [Web page](https://evtgen.hepforge.org/) (if needed, now "included" with RapidSim)
+
 qft++
 - [Paper](https://arxiv.org/pdf/0805.2956) 
 - [Web page](https://github.com/jdalseno/qft) 
