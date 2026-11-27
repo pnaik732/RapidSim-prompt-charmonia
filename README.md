@@ -29,9 +29,15 @@ In Appendix B.1 of arXiv:2102.07729, I define the amplitude formalism used in te
 
 All output `*.root` and `*.pdf` files after running RapidSim and/or EvtGen have been removed to limit the size of this git repository. However log files still remain, where available.
 
-RapidSim (https://arxiv.org/abs/1612.07489), web page: https://github.com/lhcb/RapidSim <br>
-EvtGen (https://evtgen.hepforge.org/doc/EvtGenGuide.pdf), web page (if needed, now "included" with RapidSim): https://evtgen.hepforge.org/ <br>
-qft++ (https://arxiv.org/pdf/0805.2956) page: https://github.com/jdalseno/qft
+RapidSim 
+- Paper https://arxiv.org/abs/1612.07489
+- Web page: https://github.com/lhcb/RapidSim <br>
+EvtGen
+- Paper https://evtgen.hepforge.org/doc/EvtGenGuide.pdf
+- Web page (if needed, now "included" with RapidSim): https://evtgen.hepforge.org/ <br>
+qft++
+- PAPER: https://arxiv.org/pdf/0805.2956)
+- WEB page: https://github.com/jdalseno/qft
 
 
-Info about scons: https://scons.org/
+Information about `scons`: https://scons.org/
