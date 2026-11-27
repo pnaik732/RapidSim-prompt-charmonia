@@ -18,7 +18,7 @@ I also added a ROOT file with a new 2D transverse momentum ($p_T$) and pseudorap
 These changed and new files have been uploaded to this git repository (in the RapidSim directory), and are needed to generate RapidSim MC using the decay and config files provided in the `psi*`, `X*`, and `DDbBackground` directories.
 
 
-In addition to uniform ("PHSP", in quotes because this neglects spin) and $D^{*} \overline{D}$ (VVS) decay models, a $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ decay model is used in the paper, and files used to test the model, can be found in the EvtGen directory of this git repository. I used EvtGen `R01-07-00`. Note that you will have to book the model by editing `EvtModelReg.cpp` in your installation of EvtGen.
+In addition to uniform ("PHSP", in quotes because this neglects spin) and $D^{*} \overline{D}, D \overline{D}{}^{\*}$ (VVS) decay models, a $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ amplitude (Dalitz plot) decay model is used in the paper. The model and files used to test the model can be found in the EvtGen directory of this git repository. I used EvtGen `R01-07-00`. Note that you will have to book the model by editing `EvtModelReg.cpp` in your installation of EvtGen.
 
 There are some subdirectories where there is code that can be compiled with `scons`. Two of these should run EvtGen once the model is installed and can make a tuple, plots etc. The other does not use EvtGen but instead uses qft++. 
 
