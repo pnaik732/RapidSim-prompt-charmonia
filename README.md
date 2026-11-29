@@ -10,14 +10,14 @@ The code was used in the paper "Novel correlated $D^{0} \overline{D}{}^{0}$ syst
 
 I used RapidSim to generate these decays (unfortunately it is hard to tell exactly which version, as of 2026 the CMakeLists.txt file continues to say 1.4.0 even though the version numbers have since advanced; based on a search through RapidSim git commits though, I believe it is RapidSim tagged v1.5). 
 
-However, I changed `src/RapidParticleData.cc` and `src/RapidParticleData.h` to allow for a uniform (UNI) $D^{0} \overline{D}{}^{0}$ distribution to be produced, and I changed `config/particles.dat` to setup the $\chi_{c1}(3872)$  and $\psi(3770)$ and UNI particle parameters. <br>
+However, I changed `src/RapidParticleData.cc` and `src/RapidParticleData.h` to allow for a uniform (UNI) $D^{0} \overline{D}{}^{0}$ distribution to be produced, and I changed `config/particles.dat` to setup the $\chi_{c1}(3872)$  and $\psi(3770)$ and UNI particle parameters. Don't forget to re-compile! <br>
 
 I also added a ROOT file with a new 2D transverse momentum ($p_T$) and pseudorapidity ($\eta$) histogram for prompt charmonia. For near-threshold charmonia the decay dictates, that in the measurement frame, the particles in the $D^{0} \overline{D}{}^{0}$ system will move approximately colinearly; thus the new ROOT file was generated using `doubler.C` which took the included FONLL charmed meson transverse momentum and pseudorapidity distributions, and simply extended them to represent low-mass charmonium by simply doubling the transverse momenta generated, while maintaining the pseudorapidity (`LHCbx14.root`). <br>
 
-These changed and new files have been uploaded to this git repository (in the RapidSim directory), and are needed to generate RapidSim MC using the decay and config files provided in the `psi*`, `X*`, and `DDbBackground` directories.
+These changed and new files have been uploaded to this git repository (in the RapidSim directory), and are needed to generate RapidSim MC using the decay and config files provided in the `psi*`, `X*`, and `DDbBackground` directories. 
 
 
-In addition to uniform ("PHSP", in quotes because this neglects spin) and $D^{*} \overline{D}, D \overline{D}{}^{\*}$ (VVS) decay models, a $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ amplitude (Dalitz plot) decay model is used in the paper. The model and files used to test the model can be found in the EvtGen directory of this git repository. I used EvtGen `R01-07-00`. Note that you will have to book the model by editing `EvtModelReg.cpp` in your installation of EvtGen.
+In addition to uniform ("PHSP", in quotes because this neglects spin) and $D^{*} \overline{D}, D \overline{D}{}^{\*}$ (VVS) decay models, a $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ amplitude (Dalitz plot) decay model is used in the paper. The model and files used to test the model can be found in the EvtGen directory of this git repository. I used EvtGen `R01-07-00`. Note that you will have to book the model by editing `EvtModelReg.cpp` in your installation of EvtGen. Don't forget to re-compile!
 
 There are some subdirectories where there is code that can be compiled with `scons`. Two of these should run EvtGen once the model is installed and can make a tuple, plots etc. The other does not use EvtGen but instead uses qft++, as a cross check of the EvtGen tensor implementation of the spin factors. 
 
