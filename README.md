@@ -32,9 +32,9 @@ RapidSim
 - [Paper](https://arxiv.org/abs/1612.07489)
 - [Web page](https://github.com/lhcb/RapidSim)
 
-EvtGen
+EvtGen (download only if needed, as now "included" with RapidSim)
 - [Paper](https://evtgen.hepforge.org/doc/EvtGenGuide.pdf) 
-- [Web page](https://evtgen.hepforge.org/) (if needed, now "included" with RapidSim)
+- [Web page](https://evtgen.hepforge.org/) 
 
 qft++
 - [Paper](https://arxiv.org/pdf/0805.2956) 
