@@ -186,7 +186,7 @@ int main()
     double Amp2 = abs2(Amp);
     s_D0pi0_2 = (p_pi0_PHSP+p_D0_PHSP).mass2();
     s_D0D0B_2 = (p_D0B_PHSP+p_D0_PHSP).mass2();
-    s_D0Bpi0_2 = (p_pi0_PHSP+p_D0_PHSP).mass2();
+    s_D0Bpi0_2 = (p_pi0_PHSP+p_D0B_PHSP).mass2();
     weight = Amp2;
     roottree2->Fill();
   }
