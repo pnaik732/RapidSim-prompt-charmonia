@@ -35,6 +35,8 @@ While the paper describes the construction of the amplitude model well, a $C$-pa
 * *Code status:* The improved code fixing the $C = +1$ symmetry --- along with comments documenting the changes and preserving the previous logic for reference --- was since updated in the repository.
 The uncorrected code has been relegated to the v1 release/tag.
 
+Thanks to Ho Sang Lee for developing an alternate $\chi_{c1}(3872) \to D^0\overline{D}^0\pi^0$ model from which this issue was revealed. Thanks also to Jeremy Dalesno for detailed discussions about spin in decay amplitudes and the use of EvtGen.
+
 <br>
 
 All output `*.root` and `*.pdf` files after running RapidSim and/or EvtGen have been removed to limit the size of this git repository. However log files still remain, where available.
