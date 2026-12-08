@@ -25,11 +25,11 @@ In arXiv:2102.07729, I mention very briefly the lack of arbitrary phases between
 
 In Appendix B.1 of arXiv:2102.07729, I define the amplitude formalism used in terms of B-W propagators, barrier factors, and spin factors. There is some discussion of spin projection operators toward Eq. (B.7). Appendix B.2 draws on the generic setup from Appendix B.1 and defines an amplitude model of $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$. Note that this model includes both Spin 0 and Spin 2 possibilities for the $D^* D$ orbital angular momentum. (Spin 2 in principle should be suppressed due to limited extra energy in the $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ system.)
 
-Note on the $\chi_{c1}(3872) \to D^0\overline{D}^0\pi^0$ amplitude code (updated December 2026):
+Note on the $\chi_{c1}(3872) \to D^0\overline{D}^0\pi^0$ amplitude code (updated 7/8 December 2026):
 While the paper describes the construction of the amplitude model well, a $C$-parity bug was identified in the `EvtXtoD0D0Bpi0` model implementation:
 * *What the bug was:* Cyclic momentum subtraction in `q4_` combined with spatial 3-momentum negation in `p4_*_swap` produced an unphysical $C = -1$ state rather than the intended $C = +1$ configuration, with compensating signs masking the issue in earlier checks.
 * *Impact on the paper:* This bug does not affect the physics conclusions of the paper.
-* *Code status:* The updated code fixing the $C = +1$ symmetry --- along with comments documenting the changes and preserving the previous logic for reference --- is being uploaded/updated in the repository by 8 December 2026.
+* *Code status:* The updated code fixing the $C = +1$ symmetry --- along with comments documenting the changes and preserving the previous logic for reference --- was updated in the repository.
 
 
 All output `*.root` and `*.pdf` files after running RapidSim and/or EvtGen have been removed to limit the size of this git repository. However log files still remain, where available.
