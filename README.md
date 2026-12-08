@@ -21,9 +21,15 @@ In addition to uniform ("PHSP", in quotes because this neglects spin) and $D^{*}
 
 There are some subdirectories where there is code that can be compiled with `scons`. Two of these should run EvtGen once the model is installed and can make a tuple, plots etc. The other does not use EvtGen but instead uses qft++, as a cross check of the EvtGen tensor implementation of the spin factors. 
 
-In arXiv:2102.07729, I mention very briefly the lack of arbitrary phases between $D^{\*} \overline{D}$ and $D \overline{D}{}^{\*}$ in $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ , based on some comments and equations referenced that appear earlier in the note. 
+In arXiv:2102.07729, I mention very briefly the lack of arbitrary phases between $D^{\*} \overline{D}$ and $D \overline{D}{}^{\*}$ in $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ , based on some comments and equations referenced that appear earlier in the note. However, there can be different phase conventions chosen depending on how you define the C eigenvalue when operating on the $D^0$ and $D^{*0}$ states.
 
-In Appendix B.1 of arXiv:2102.07729, I define the amplitude formalism used in terms of B-W propagators, barrier factors, and spin factors. There is some discussion of spin projection operators toward Eq. (B.7). Appendix B.2 draws on the generic setup from Appendix B.1 and defines an amplitude model of $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ . Note that this model includes both Spin 0 and Spin 2 possibilities for the $D^* D$ orbital angular momentum. (Spin 2 in principle should be suppressed due to limited extra energy in the $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ system.)
+In Appendix B.1 of arXiv:2102.07729, I define the amplitude formalism used in terms of B-W propagators, barrier factors, and spin factors. There is some discussion of spin projection operators toward Eq. (B.7). Appendix B.2 draws on the generic setup from Appendix B.1 and defines an amplitude model of $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$. Note that this model includes both Spin 0 and Spin 2 possibilities for the $D^* D$ orbital angular momentum. (Spin 2 in principle should be suppressed due to limited extra energy in the $\chi_{c1}(3872) \to D^{0} \overline{D}{}^{0} \pi^0$ system.)
+
+Note on the $\chi_{c1}(3872) \to D^0\overline{D}^0\pi^0$ amplitude code (updated December 2026):
+While the paper describes the construction of the amplitude model well, a $C$-parity bug was identified in the `EvtXtoD0D0Bpi0` model implementation:
+* *What the bug was:* Cyclic momentum subtraction in `q4_` combined with spatial 3-momentum negation in `p4_*_swap` produced an unphysical $C = -1$ state rather than the intended $C = +1$ configuration, with compensating signs masking the issue in earlier checks.
+* *Impact on the paper:* This bug does not affect the physics conclusions of the paper.
+* *Code status:* The updated code fixing the $C = +1$ symmetry --- along with comments documenting the changes and preserving the previous logic for reference --- is being uploaded/updated in the repository by 8 December 2026.
 
 
 All output `*.root` and `*.pdf` files after running RapidSim and/or EvtGen have been removed to limit the size of this git repository. However log files still remain, where available.
