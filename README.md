@@ -29,7 +29,7 @@ Note on the $\chi_{c1}(3872) \to D^0\overline{D}^0\pi^0$ amplitude code (updated
 While the paper describes the construction of the amplitude model well, a $C$-parity bug was identified in the `EvtXtoD0D0Bpi0` model implementation **in the v1 release/tag** (also used to generate the "Model" plots in arXiv:2102.07729):
 
 * *What the bug was:* Cyclic momentum subtraction in `q4_` combined with spatial 3-momentum negation in `p4_*_swap` produced an unphysical $C = -1$ state rather than the intended $C = +1$ configuration, with compensating signs masking the issue in earlier checks.
-* *Impact on the arXiv:2102.07729:* This bug does not affect the crucial physics conclusions of the paper, thus an erratum is not provided.
+* *Impact on arXiv:2102.07729:* This bug does not affect the crucial physics conclusions of the paper, thus an erratum is not provided.
 * *Code status:* The improved code fixing the $C = +1$ symmetry --- along with comments documenting the changes and preserving the previous logic for reference --- was since updated in the repository.
 The uncorrected code has been relegated to the v1 release/tag.
 
