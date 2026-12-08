@@ -45,6 +45,12 @@
 // Paras Naik    2 August 2018
 //  Module created with assistance from Jeremy Dalseno
 //
+// Paras Naik    9 March 2023
+//  First version of module finalized on or before this date
+//
+// Paras Naik    7 December 2026
+//  Fixed C-parity bug: switched q4_ to charge-conjugate ordering (heavy meson minus pi0)
+//  and removed spatial 3-momentum negation from p4_*_swap so the amplitude has C = +1.
 //------------------------------------------------------------------------
 
 #include <math.h>
@@ -120,15 +126,39 @@ void EvtXtoD0D0Bpi0::init()
 
 void EvtXtoD0D0Bpi0::decay( EvtParticle *X )
 {
-	  // Build < D0 pi0 anti-D0 | X > amplitude
-	  // i.e. f_X(m_D0pi0^2, m_D0Bpi0^2)
-
-	  // We also have to build the < anti-D0 pi0 D0 | X > amplitude
-	  // i.e. f_X(m_D0Bpi0^2, m_D0pi0^2) )
-	  // this is simply the *swap* p4_D0 <-> p4_D0B,
-	  //  and then flip the sign of the momentum of all decay particles
-	  // all _swap terms below are related to this amplitude
-
+	  // Updated 2026 December 7:
+	  // Constructs the C = +1 amplitude for X(3872) -> D0 anti-D0 pi0 following Eq. (2.16) of arXiv:2102.07729.
+	  // The unswapped term evaluates < D0 pi0 anti-D0 | X > (total_k), and the _swap term
+	  // evaluates < anti-D0 pi0 D0 | X > (total_k_swap) via a pure D0 <-> anti-D0 flavor/four-momentum
+	  // swap in the X rest frame (without negating spatial 3-momenta). All _swap terms below are related to this latter amplitude.
+	  //
+	  // Optionality of swap_ON (0 vs. 1):
+	  // - Because total_k already uses charge-conjugate q4_ differences (heavy meson minus pi0),
+	  //   total_k is intrinsically symmetric under D0 <-> anti-D0 (C = +1), and total_k_swap == +total_k.
+	  // - Using the full Eq. (2.16) expression (swap_ON = 1) vs. the single amplitude alone (swap_ON = 0)
+	  //   is therefore optional: both give the exact same physical C = +1 Dalitz and angular
+	  //   distributions, differing only by an overall constant factor of 2 in raw amplitude
+	  //   (sqrt(2)*total_k for swap_ON = 1 vs. total_k/sqrt(2) for swap_ON = 0), which cancels in EvtGen.
+	  //
+	  // Effect of all 2026 December 7 changes (before vs. after):
+	  // - Before 2026 December 7:
+	  //   1) Cyclic q4_pi0antiD0 (p4_pi0 - p4_antiD0) made total_k odd under pure D0 <-> anti-D0 (C = -1)
+	  //      when the D*0 anti-D0 and D0 anti-D*0 branches were added with a + sign.
+	  //   2) p4_*_swap negated spatial 3-momenta (px, py, pz -> -px, -py, -pz), acting as a CP-like
+	  //      flip rather than pure C. That multiplied (-1)_C * (-1)_P = +1, so total_k_swap == +total_k
+	  //      still held and swap_ON = 0 vs. swap_ON = 1 produced the same distributions—masking the
+	  //      fact that both settings were generating an unphysical C = -1 Dalitz distribution.
+	  // - After 2026 December 7:
+	  //   1) Charge-conjugate q4_ ordering (p4_antiD0 - p4_pi0, and resonance minus spectator in q4_X)
+	  //      gives total_k the physical C = +1 symmetry.
+	  //   2) Pure D0 <-> anti-D0 swap in p4_*_swap (no spatial 3-momentum negation) gives total_k_swap == +total_k,
+	  //      so both swap_ON = 1 and swap_ON = 0 now generate the physical C = +1 distribution.
+      //
+	  // Note on reproducing the old (pre-2026 December 7) plots:
+      // - You must revert BOTH q4_pi0antiD0 (and q4_pi0antiD0_swap) AND p4_*_swap together
+	  //   (or revert q4_pi0antiD0 with swap_ON = 0). Reverting only q4_pi0antiD0 while keeping
+	  //   the new p4_*_swap and swap_ON = 1 will make total_k and total_k_swap cancel to zero.
+	
   // Input parameters
   EvtComplex as(getArg(0)*cos(getArg(1)),getArg(0)*sin(getArg(1))); // PN: SWAVE
   EvtComplex ap(getArg(2)*cos(getArg(3)),getArg(2)*sin(getArg(3))); // PN: PWAVE [must be zero]
@@ -168,11 +198,21 @@ void EvtXtoD0D0Bpi0::decay( EvtParticle *X )
   const EvtVector4R p4_pi0    = pi0->getP4(); // i.e. pi0 P4 in X rest frame
   const EvtVector4R p4_antiD0 = antiD0->getP4(); // i.e. antiD0 P4 in X rest frame
 
-  // for mirror/swap amplitude
-  const EvtVector4R p4_D0_swap(antiD0->getP4().get(0),-antiD0->getP4().get(1),-antiD0->getP4().get(2),-antiD0->getP4().get(3));
-  const EvtVector4R p4_pi0_swap(pi0->getP4().get(0),-pi0->getP4().get(1),-pi0->getP4().get(2),-pi0->getP4().get(3));
-  const EvtVector4R p4_antiD0_swap(D0->getP4().get(0),-D0->getP4().get(1),-D0->getP4().get(2),-D0->getP4().get(3));
-
+  
+  // Updated 2026 December 7:
+  // Pure D0 <-> anti-D0 four-momentum swap in the X rest frame (no spatial 3-momentum
+  // negation), matching Eq. (2.16). Together with charge-conjugate q4_ differences,
+  // total_k_swap == +total_k, so swap_ON = 1 (full Eq. 2.16) and swap_ON = 0 (single amplitude)
+  // both yield the exact same physical C = +1 distribution (up to an overall constant factor of 2).
+  const EvtVector4R p4_D0_swap     = p4_antiD0;
+  const EvtVector4R p4_pi0_swap    = p4_pi0;
+  const EvtVector4R p4_antiD0_swap = p4_D0;
+  // Before 2026 December 7 this negated spatial 3-momenta (px, py, pz -> -px, -py, -pz),
+  // which previously canceled the minus sign from cyclic q4_pi0antiD0 (giving C = -1 for both swap_ON = 0 and 1):
+  // const EvtVector4R p4_D0_swap(antiD0->getP4().get(0),-antiD0->getP4().get(1),-antiD0->getP4().get(2),-antiD0->getP4().get(3));
+  // const EvtVector4R p4_pi0_swap(pi0->getP4().get(0),-pi0->getP4().get(1),-pi0->getP4().get(2),-pi0->getP4().get(3));
+  // const EvtVector4R p4_antiD0_swap(D0->getP4().get(0),-D0->getP4().get(1),-D0->getP4().get(2),-D0->getP4().get(3));
+  
   double M_X;
   M_X = EvtPDL::getMeanMass(X->getId());
   if (nEvt <= nPrintEvt) std::cout <<  "M_X "        << M_X ;
@@ -205,15 +245,26 @@ void EvtXtoD0D0Bpi0::decay( EvtParticle *X )
 
   const EvtVector4R p4_D0pi0     = p4_D0  + p4_pi0;
   const EvtVector4R p4_pi0antiD0 = p4_pi0 + p4_antiD0;
+  
 
-  const EvtVector4R q4_D0pi0     = p4_D0  - p4_pi0;
-  const EvtVector4R q4_pi0antiD0 = p4_pi0 - p4_antiD0;
+  // Updated 2026 December 7:
+  // Use charge-conjugate momentum differences (heavy meson minus pi0, and resonance minus
+  // spectator) rather than cyclic ordering (p1 - p2, p2 - p3). Under D0 <-> anti-D0, the
+  // D*0 and anti-D*0 terms then map directly into each other (+1), so adding them gives C = +1.
+  // (The old cyclic q4_pi0antiD0 gave C = -1 when summed with +; q4_X_D0antiDst0 only
+  // differs by a sign that squares out in L2.)
+  const EvtVector4R q4_D0pi0     = p4_D0     - p4_pi0;
+  const EvtVector4R q4_pi0antiD0 = p4_antiD0 - p4_pi0;
+  // Before 2026 December 7 this was the old cyclic (unphysical C = -1 when summed with +): 
+  //                               p4_pi0 - p4_antiD0
 
   const EvtVector4R p4_D0pi0_swap     = p4_D0_swap  + p4_pi0_swap;
   const EvtVector4R p4_pi0antiD0_swap = p4_pi0_swap + p4_antiD0_swap;
 
   const EvtVector4R q4_D0pi0_swap     = p4_D0_swap  - p4_pi0_swap;
-  const EvtVector4R q4_pi0antiD0_swap = p4_pi0_swap - p4_antiD0_swap;
+  const EvtVector4R q4_pi0antiD0_swap = p4_antiD0_swap - p4_pi0_swap;
+  // Before 2026 December 7 this was the old cyclic (unphysical C = -1 when summed with +): 
+  //                                    p4_pi0_swap - p4_antiD0_swap
 
   double m_D0pi0     = (p4_D0pi0).mass();
   double m_pi0antiD0 = (p4_pi0antiD0).mass();
@@ -230,13 +281,15 @@ void EvtXtoD0D0Bpi0::decay( EvtParticle *X )
   // Mother 4-momentum
   // const EvtVector4R p4_X = X->getP4();
   const EvtVector4R p4_X(X->mass(),0.0,0.0,0.0); // we want everything in the X rest frame
-  if (nEvt <= nPrintEvt) std::cout  <<  "X->mass() "  << M_X << std::endl ;
-
+  if (nEvt <= nPrintEvt) std::cout  <<  "X->mass() "  << X->mass() << std::endl ;
+  
   const EvtVector4R q4_X_Dst0antiD0 = p4_D0pi0     - p4_antiD0;
-  const EvtVector4R q4_X_D0antiDst0 = p4_D0        - p4_pi0antiD0;
+  const EvtVector4R q4_X_D0antiDst0 = p4_pi0antiD0 - p4_D0;
+  // Before 2026 December 7, old version (no effect since L2 is quadratic in q4_X): p4_D0 - p4_pi0antiD0
 
   const EvtVector4R q4_X_Dst0antiD0_swap = p4_D0pi0_swap     - p4_antiD0_swap;
-  const EvtVector4R q4_X_D0antiDst0_swap = p4_D0_swap        - p4_pi0antiD0_swap;
+  const EvtVector4R q4_X_D0antiDst0_swap = p4_pi0antiD0_swap - p4_D0_swap;
+  // Before 2026 December 7, old version (no effect since L2 is quadratic in q4_X): p4_D0_swap - p4_pi0antiD0_swap
 
   // Set radial parameters (CHECK is this OK for X?)
   double r_X   = 1.5; // [hbar c / Gev] (use same as J/psi in PhysRevD.95.072007)
@@ -513,7 +566,9 @@ void EvtXtoD0D0Bpi0::decay( EvtParticle *X )
     if (pol0 > 0.00000001) vertex(0, sqrt(pol0) * (total_0 + swap_ON * total_0_swap) / (sqrt(2)) );
     if (pol1 > 0.00000001) vertex(1, sqrt(pol1) * (total_1 + swap_ON * total_1_swap) / (sqrt(2)) );
     if (pol2 > 0.00000001) vertex(2, sqrt(pol2) * (total_2 + swap_ON * total_2_swap) / (sqrt(2)) );
-    // so this is sort of wrong if swap is off by a factor of sqrt(2), just keep track of it if ever comparing samples by amplitude
+    // Note: with swap_ON = 0, the raw amplitude is smaller by a factor of 2 compared to swap_ON = 1
+    // (total_k/sqrt(2) vs. sqrt(2)*total_k); keep track of this if ever comparing raw amplitudes directly.
+    // Old comment (deprecated): so this is sort of wrong if swap is off by a factor of sqrt(2), just keep track of it if ever comparing samples by amplitude
   }
 
 }
