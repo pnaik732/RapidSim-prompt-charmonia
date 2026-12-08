@@ -1,6 +1,6 @@
 import os
 
-env = Environment(ENV=os.environ)
+env = Environment(ENV=os.environ, CXX='/usr/bin/clang++')
 
 #print env["CC"]
 #print env["CXX"]
