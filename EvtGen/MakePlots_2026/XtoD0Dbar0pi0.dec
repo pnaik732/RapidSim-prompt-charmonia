@@ -15,10 +15,14 @@ BlattWeisskopf D*0 1.5
 BlattWeisskopf anti-D*0 1.5
 ChangeMassMin D*0 0.001
 ChangeMassMin anti-D*0 0.001
-#Particle D*0 2.00685 0.000043
-#Particle anti-D*0 2.00685 0.000043
-Particle D*0 2.00685 0.000026
-Particle anti-D*0 2.00685 0.000026
+# D*0 partial/relevant widths from M. B. Voloshin, Phys. Lett. B579 (2004) 316 [hep-ph/0309307]:
+#   - Use 43 keV (0.000043) when generating D0 anti-D0 pi0 (D*0 -> D0 pi0)
+#   - Use 26 keV (0.000026) when generating D0 anti-D0 gamma (D*0 -> D0 gamma)
+# Note that changing the width here overrides evt.pdl, so it also affects the X_D0D0BPI0 model
+Particle D*0 2.00685 0.000043
+Particle anti-D*0 2.00685 0.000043
+#Particle D*0 2.00685 0.000026
+#Particle anti-D*0 2.00685 0.000026
 
 # hacked evt.pdl to insert 2018 PDG masses and widths
 # hacked evt.pdl to add myX_1(3872)	

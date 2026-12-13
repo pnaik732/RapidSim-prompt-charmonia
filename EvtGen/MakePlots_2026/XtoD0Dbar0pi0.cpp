@@ -22,6 +22,10 @@
 
 int main()
 {
+  // Set true to draw and write XtoD0Dbar0pi0_*.pdf directly from this executable;
+  // disabled by default since makeXtoD0Dbar0pi0plots.C handles plotting from XtoD0Dbar0pi0.root.
+  const bool make_pdf_plots = false;
+
   // Define the random number generator
   EvtRandomEngine* myRandomEngine = 0;
 
@@ -155,6 +159,7 @@ int main()
     s_D0Bpi0_2 = (p_pi0_PHSP+p_D0B_PHSP).mass2();
     weight = Amp2;
     roottree2->Fill();
+    baseParticle_PHSP->deleteTree();
   }
   printf("Time taken to generate events: %.2fs\n", (double)(clock() - tStart_PHSP)/CLOCKS_PER_SEC);
 
@@ -162,7 +167,7 @@ int main()
 
   clock_t tStart = clock();
 
-  const unsigned int nevents = 640000;
+  const unsigned int nevents = 3000000;
   long unsigned int D0count = 0;
   long unsigned int Dst0count = 0;
   long unsigned int Dst0Bcount = 0;
@@ -367,6 +372,8 @@ int main()
   std::cout << "X(3872)->D0D0Bpi0: " << D0count << "   X(3872)->Dst0D0B: " << Dst0count << "   X(3872)->Dst0BD0: " << Dst0Bcount << std::endl;
   printf("Time taken to generate events: %.2fs\n", (double)(clock() - tStart)/CLOCKS_PER_SEC);
 
+  if (make_pdf_plots)
+  {
   TCanvas* const canvas = new TCanvas("canvas", "", 600, 600);
   TCanvas* const canvasE = new TCanvas("canvasE", "", 600, 600);
   TCanvas* const canvas2 = new TCanvas("canvas2", "", 600, 600);
@@ -470,6 +477,7 @@ int main()
 
     canvasAll->Print(TString::Format("XtoD0Dbar0pi0_%d.pdf]", ii));
 
+  }
   }
 
   rootfile->Write();
