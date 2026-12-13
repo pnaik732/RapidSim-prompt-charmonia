@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <vector>
 
 #include "TCanvas.h"
 #include "TColor.h"
@@ -71,7 +72,8 @@ void DrawAndPrintDalitz(
     double logDecades = 0.0,
     bool darkTheme = false,
     double xMin = 0.0, double xMax = 0.0,
-    double yMin = 0.0, double yMax = 0.0)
+    double yMin = 0.0, double yMax = 0.0,
+    bool clampBelowLogMin = false)
 {
   canvas->cd();
   canvas->SetLeftMargin(0.15);
@@ -109,8 +111,21 @@ void DrawAndPrintDalitz(
     gROOT->cd();
     cloned = static_cast<TH2*>(hist->Clone(TString(hist->GetName()) + "_tmp"));
     if (enableLog && logDecades > 0.0) {
+      const double zMin = zMax * std::pow(10.0, -logDecades);
       cloned->SetMaximum(zMax);
-      cloned->SetMinimum(zMax * std::pow(10.0, -logDecades));
+      cloned->SetMinimum(zMin);
+      if (clampBelowLogMin) {
+        const double origEntries = cloned->GetEntries();
+        for (int ix = 1; ix <= cloned->GetNbinsX(); ++ix) {
+          for (int iy = 1; iy <= cloned->GetNbinsY(); ++iy) {
+            const double val = cloned->GetBinContent(ix, iy);
+            if (val > 0.0 && val < zMin) {
+              cloned->SetBinContent(ix, iy, zMin * 1.0001);
+            }
+          }
+        }
+        cloned->SetEntries(origEntries);
+      }
     }
     if (hasXRange) {
       cloned->GetXaxis()->SetRangeUser(xMin, xMax);
@@ -261,6 +276,93 @@ void makeXtoD0Dbar0pi0plots(
     delete mycopy;
 
     canvasAll->Print(pdfName + "]");
+  }
+
+  // Deterministic Model-PDF plots (written to <outBase>_ModelPDF.pdf when present in the ROOT file)
+  TH2* hModelDalitz = dynamic_cast<TH2*>(rootfile->Get("h_ModelPDF_Dalitz"));
+  if (hModelDalitz) {
+    const TString modelPdfName = outBase + "_ModelPDF.pdf";
+    TH2* hModelDalitzZoom = dynamic_cast<TH2*>(rootfile->Get("h_ModelPDF_Dalitz_Zoom"));
+    TH2* hModelDalitzE    = dynamic_cast<TH2*>(rootfile->Get("h_ModelPDF_DalitzE"));
+    TH2* hModelDalitz2    = dynamic_cast<TH2*>(rootfile->Get("h_ModelPDF_Dalitz2"));
+
+    const char* titleModelDalitz1 =
+        "X(3872) #rightarrow D^{0} #bar{D^{0}} #pi^{0} (Model PDF);"
+        "m^{2}_{D^{0}#pi^{0}} (GeV^{2}/c^{4});"
+        "m^{2}_{#bar{D^{0}}#pi^{0}} (GeV^{2}/c^{4})";
+    const char* titleModelDalitz2 =
+        "X(3872) #rightarrow D^{0} #bar{D^{0}} #pi^{0} (Model PDF);"
+        "m^{2}_{D^{0}#pi^{0}} (GeV^{2}/c^{4});"
+        "m^{2}_{D^{0}#bar{D^{0}}} (GeV^{2}/c^{4})";
+
+    DrawAndPrintDalitz(canvas, hModelDalitz, titleModelDalitz1, 0.20, 0.30, 0.75, 0.85, modelPdfName + "(");
+    DrawAndPrintDalitz(canvasLog, hModelDalitzZoom ? hModelDalitzZoom : hModelDalitz,
+                       titleModelDalitz1, 0.20, 0.30, 0.75, 0.85, modelPdfName,
+                       true, true, kLogDecades, true, kDalitzMin, kDalitzMax, kDalitzMin, kDalitzMax, true);
+    if (hModelDalitzE) {
+      DrawAndPrintDalitz(canvasE, hModelDalitzE, titleModelDalitz1, 0.20, 0.30, 0.75, 0.85, modelPdfName);
+    }
+    if (hModelDalitz2) {
+      DrawAndPrintDalitz(canvas2, hModelDalitz2, titleModelDalitz2, 0.70, 0.80, 0.75, 0.85, modelPdfName);
+    }
+
+    const std::vector<const char*> model1DNames = {
+        "h_ModelPDF_s_D0pi0",
+        "h_ModelPDF_s_D0Bpi0",
+        "h_ModelPDF_s_D0D0B",
+        "h_ModelPDF_CosTh_D0D0B",
+        "h_ModelPDF_CosTh_D0pi0",
+        "h_ModelPDF_CosTh_D0Bpi0",
+        "h_ModelPDF_pmag_D0",
+        "h_ModelPDF_pmag_D0B",
+        "h_ModelPDF_pmag_pi0",
+        "h_ModelPDF_Delta_E",
+        "h_ModelPDF_Delta_m",
+        "h_ModelPDF_cosHel_D0pi0",
+        "h_ModelPDF_alpha",
+        "h_ModelPDF_cosBeta",
+        "h_ModelPDF_gamma",
+        "h_ModelPDF_cosTheta_normal"
+    };
+
+    canvasAll->cd();
+    canvasAll->SetFillColor(kWhite);
+    canvasAll->SetFrameFillColor(kWhite);
+    canvasAll->SetFrameLineColor(kBlack);
+    canvasAll->SetLeftMargin(0.17);
+    canvasAll->SetRightMargin(0.06);
+    canvasAll->SetBottomMargin(0.11);
+    gStyle->SetTitleTextColor(kBlack);
+
+    for (const char* hname : model1DNames) {
+      TH1* h1 = dynamic_cast<TH1*>(rootfile->Get(hname));
+      if (!h1) continue;
+
+      gROOT->cd();
+      TH1* h1Clone = static_cast<TH1*>(h1->Clone(TString(hname) + "_draw"));
+      h1Clone->SetMinimum(0.0);
+      const double yMax = h1Clone->GetMaximum();
+      if (yMax > 0.0) h1Clone->SetMaximum(1.15 * yMax);
+      h1Clone->SetLineWidth(2);
+      h1Clone->SetLineColor(kBlue + 2);
+      h1Clone->Draw("HIST");
+      canvasAll->Update();
+
+      TPaveStats* stat_1d = dynamic_cast<TPaveStats*>(h1Clone->FindObject("stats"));
+      if (stat_1d) {
+        stat_1d->SetX1NDC(0.76);
+        stat_1d->SetX2NDC(0.94);
+        stat_1d->SetY1NDC(0.73);
+        stat_1d->SetY2NDC(0.89);
+        stat_1d->Draw();
+      }
+      canvasAll->Modified();
+      canvasAll->Update();
+      canvasAll->Print(modelPdfName);
+      delete h1Clone;
+    }
+
+    canvasAll->Print(modelPdfName + "]");
   }
 
   rootfile->Close();

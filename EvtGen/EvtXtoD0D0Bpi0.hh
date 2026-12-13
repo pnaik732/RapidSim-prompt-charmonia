@@ -35,6 +35,32 @@ class EvtXtoD0D0Bpi0 : public EvtDecayAmp
 
     virtual void decay( EvtParticle *X );
 
+    // Evaluate the spin-1 amplitude components (amp_0, amp_1, amp_2) along (eps0, eps1, eps2)
+    // for given daughter 4-momenta (D0, pi0, anti-D0) in the X rest frame (with parent mass m_X).
+    // Pass suppressPrint = true during external PDF grid evaluations to suppress nEvt debug prints.
+    void computeAmplitudes( const double m_X,
+                            const EvtVector4R& p4_D0,
+                            const EvtVector4R& p4_pi0,
+                            const EvtVector4R& p4_antiD0,
+                            const EvtVector4C& eps0,
+                            const EvtVector4C& eps1,
+                            const EvtVector4C& eps2,
+                            EvtComplex& amp_0,
+                            EvtComplex& amp_1,
+                            EvtComplex& amp_2,
+                            const bool suppressPrint = false );
+
+    double getPol0() const { return _pol0; }
+    double getPol1() const { return _pol1; }
+    double getPol2() const { return _pol2; }
+    double getMX() const { return _M_X; }
+    double getMD0() const { return _M_D0; }
+    double getMpi0() const { return _M_pi0; }
+    double getMantiD0() const { return _M_antiD0; }
+    void getDalitzLimits( double s12, double M, double m1, double m2, double m3,
+                          double& s23_min_out, double& s23_max_out ) const
+    { dalitzPlotLimits(s12, M, m1, m2, m3, s23_min_out, s23_max_out); }
+
     double Breakup( const double& m12, const double& m1, const double& m2 );
     double Barrier( const int Spin, const double& d , const double& q_ab, const double& q_r );
     double Barrier( const int Spin, const double& d , const double& q_ab );

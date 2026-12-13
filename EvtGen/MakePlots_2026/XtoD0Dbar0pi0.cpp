@@ -1,30 +1,205 @@
 // XtoD0D0bar0pi0.cpp
 // Paras Naik with assistance from Jeremy Dalseno 
 
+#include <algorithm>
+#include <cmath>
 #include <iostream>
 
 #include "TCanvas.h"
 #include "TFile.h"
+#include "TH1D.h"
 #include "TH2D.h"
 #include "TTree.h"
 #include "TPaveStats.h"
 
 #include "EvtGen/EvtGen.hh"
 
+#include "EvtGenBase/EvtConst.hh"
+#include "EvtGenBase/EvtDecayTable.hh"
 #include "EvtGenBase/EvtMTRandomEngine.hh"
 #include "EvtGenBase/EvtParticle.hh"
 #include "EvtGenBase/EvtParticleFactory.hh"
 #include "EvtGenBase/EvtRandom.hh"
 #include "EvtGenBase/EvtRandomEngine.hh"
 #include "EvtGenBase/EvtSimpleRandomEngine.hh"
+#include "EvtGenBase/EvtVector4C.hh"
 #include "EvtGenBase/EvtVector4R.hh"
 #include "EvtGenBase/EvtComplex.hh"
+#include "EvtGenModels/EvtXtoD0D0Bpi0.hh"
+
+namespace {
+
+struct DalitzKinematics {
+  bool valid = false;
+  double s12 = 0.0;
+  double s23 = 0.0;
+  double s13 = 0.0;
+  double s23_lo = 0.0;
+  double s23_hi = 0.0;
+  double E1 = 0.0;
+  double E2 = 0.0;
+  double E3 = 0.0;
+  double p1 = 0.0;
+  double p2 = 0.0;
+  double p3 = 0.0;
+  double cosTh_D0D0B = 0.0;
+  double cosTh_D0pi0 = 0.0;
+  double cosTh_D0Bpi0 = 0.0;
+  double sin13 = 0.0;
+  double Delta_E = 0.0;
+  double Delta_m = 0.0;
+  double cosHel_D0pi0 = 0.0;
+};
+
+double CalcCosABUnclamped(double Ea, double ma, double Eb, double mb, double sab)
+{
+  const double pa2 = Ea * Ea - ma * ma;
+  const double pb2 = Eb * Eb - mb * mb;
+  if (pa2 <= 0.0 || pb2 <= 0.0) return 0.0;
+  return (2.0 * Ea * Eb + ma * ma + mb * mb - sab) / (2.0 * std::sqrt(pa2 * pb2));
+}
+
+bool ComputeDalitzKinematics(
+    double s12, double s23,
+    double M, double m1, double m2, double m3,
+    const EvtXtoD0D0Bpi0* model,
+    DalitzKinematics& out)
+{
+  out.valid = false;
+  const double s12_min = (m1 + m2) * (m1 + m2);
+  const double s12_max = (M - m3) * (M - m3);
+  if (s12 <= s12_min || s12 >= s12_max) return false;
+
+  model->getDalitzLimits(s12, M, m1, m2, m3, out.s23_lo, out.s23_hi);
+  if (s23 <= out.s23_lo || s23 >= out.s23_hi) return false;
+
+  const double sumM2 = M * M + m1 * m1 + m2 * m2 + m3 * m3;
+  const double s13 = sumM2 - s12 - s23;
+  if (s13 <= 0.0) return false;
+
+  const double E3 = (M * M + m3 * m3 - s12) / (2.0 * M);
+  const double E1 = (M * M + m1 * m1 - s23) / (2.0 * M);
+  const double E2 = M - E1 - E3;
+  const double p1 = std::sqrt(std::max(0.0, E1 * E1 - m1 * m1));
+  const double p2 = std::sqrt(std::max(0.0, E2 * E2 - m2 * m2));
+  const double p3 = std::sqrt(std::max(0.0, E3 * E3 - m3 * m3));
+
+  out.valid = true;
+  out.s12 = s12;
+  out.s23 = s23;
+  out.s13 = s13;
+  out.E1 = E1;
+  out.E2 = E2;
+  out.E3 = E3;
+  out.p1 = p1;
+  out.p2 = p2;
+  out.p3 = p3;
+  out.cosTh_D0D0B  = std::max(-1.0, std::min(1.0, CalcCosABUnclamped(E1, m1, E3, m3, s13)));
+  out.cosTh_D0pi0  = std::max(-1.0, std::min(1.0, CalcCosABUnclamped(E1, m1, E2, m2, s12)));
+  out.cosTh_D0Bpi0 = std::max(-1.0, std::min(1.0, CalcCosABUnclamped(E3, m3, E2, m2, s23)));
+  out.sin13 = std::sqrt(std::max(0.0, 1.0 - out.cosTh_D0D0B * out.cosTh_D0D0B));
+  out.Delta_E = M - (E1 + E3);
+  out.Delta_m = M - std::sqrt(s13);
+  out.cosHel_D0pi0 = (out.s23_hi > out.s23_lo)
+                         ? std::max(-1.0, std::min(1.0, 1.0 - 2.0 * (s23 - out.s23_lo) / (out.s23_hi - out.s23_lo)))
+                         : 0.0;
+  return true;
+}
+
+void BuildCanonicalFourMomenta(
+    const DalitzKinematics& kin,
+    EvtVector4R& p4_D0, EvtVector4R& p4_pi0, EvtVector4R& p4_D0B)
+{
+  const double px1 = kin.p1 * kin.sin13;
+  const double pz1 = kin.p1 * kin.cosTh_D0D0B;
+  p4_D0.set(kin.E1, px1, 0.0, pz1);
+  p4_pi0.set(kin.E2, -px1, 0.0, -(pz1 + kin.p3));
+  p4_D0B.set(kin.E3, 0.0, 0.0, kin.p3);
+}
+
+// Distribute weight uniformly across [v_lo, v_hi] so projected 1D curves remain
+// smooth and weight-conserving without 2D-to-1D discrete-slice aliasing.
+void FillBox1D(TH1D* h, double v_lo, double v_hi, double w)
+{
+  if (!(v_hi > v_lo)) {
+    h->Fill(0.5 * (v_lo + v_hi), w);
+    return;
+  }
+
+  TAxis* ax = h->GetXaxis();
+  const int nb = ax->GetNbins();
+  const double xmin = ax->GetXmin();
+  const double xmax = ax->GetXmax();
+  const double totalLen = v_hi - v_lo;
+  const double bw = (xmax - xmin) / nb;
+
+  if (v_lo < xmin) {
+    h->AddBinContent(0, w * ((std::min(v_hi, xmin) - v_lo) / totalLen));
+  }
+  if (v_hi > xmax) {
+    h->AddBinContent(nb + 1, w * ((v_hi - std::max(v_lo, xmax)) / totalLen));
+  }
+
+  const double c_lo = std::max(v_lo, xmin);
+  const double c_hi = std::min(v_hi, xmax);
+  if (c_hi <= c_lo) return;
+
+  const int b0 = std::max(1, std::min(nb, static_cast<int>(std::floor((c_lo - xmin) / bw)) + 1));
+  const int b1 = std::max(1, std::min(nb, static_cast<int>(std::floor((c_hi - xmin) / bw)) + 1));
+  for (int b = b0; b <= b1; ++b) {
+    const double blo = xmin + (b - 1) * bw;
+    const double bhi = (b == nb) ? xmax : (xmin + b * bw);
+    const double ov = std::min(c_hi, bhi) - std::max(c_lo, blo);
+    if (ov > 0.0) {
+      h->AddBinContent(b, w * (ov / totalLen));
+    }
+  }
+}
+
+template <typename Func>
+void FillAnalytic1D(TH1D* h, Func density, long nEntries)
+{
+  // 4-point Gauss-Legendre nodes and weights on [-1, 1]
+  static const double kNodes[4] = {
+      -0.8611363115940526, -0.3399810435848563,
+       0.3399810435848563,  0.8611363115940526};
+  static const double kWeights[4] = {
+      0.3478548451374538, 0.6521451548625461,
+      0.6521451548625461, 0.3478548451374538};
+
+  TAxis* ax = h->GetXaxis();
+  const int nb = ax->GetNbins();
+  for (int b = 1; b <= nb; ++b) {
+    const double lo = ax->GetBinLowEdge(b);
+    const double hi = ax->GetBinUpEdge(b);
+    const double mid = 0.5 * (lo + hi);
+    const double half = 0.5 * (hi - lo);
+    double integral = 0.0;
+    for (int k = 0; k < 4; ++k) {
+      integral += kWeights[k] * density(mid + half * kNodes[k]);
+    }
+    h->SetBinContent(b, half * integral);
+  }
+  h->ResetStats();
+  if (nEntries > 0) h->SetEntries(static_cast<Double_t>(nEntries));
+}
+
+} // namespace
 
 int main()
 {
   // Set true to draw and write XtoD0Dbar0pi0_*.pdf directly from this executable;
   // disabled by default since makeXtoD0Dbar0pi0plots.C handles plotting from XtoD0Dbar0pi0.root.
   const bool make_pdf_plots = false;
+
+  // Deterministic, noise-free Model-PDF histograms (evaluated on a 2D sub-grid in Dalitz space)
+  const bool make_model_hists = true;
+  const int model_dalitz_bins = 600;     // 600x600 high-resolution 2D Dalitz grid
+  const int model_dalitz_subgrid = 3;    // 3x3 sub-bin averaging per 2D bin
+
+  // Optional weighted flat-phase-space TTree ("X_ModelPDF") with full 5D kinematics + modelWeight
+  const bool make_model_tree = false;
+  const unsigned int nevents_model_tree = 640000;
 
   // Define the random number generator
   EvtRandomEngine* myRandomEngine = 0;
@@ -57,6 +232,9 @@ int main()
   std::cout << "theID: " << theId << "   " << "mass: " << mass << std::endl;
 
   // Set up the parent particle [decay to PHSP only, for projections]
+  // NOTE: X_PHSP (using myX_1(3872) below) is probably deprecated; kept intact for backward
+  // compatibility. Use the deterministic h_ModelPDF_* histograms (or optional X_ModelPDF tree)
+  // for exact X_D0D0BPI0 model projections.
   const EvtId theId_PHSP = EvtPDL::getId("myX_1(3872)"); // Paras made this clone particle and put it into evt.pdl
   const double mass_PHSP = EvtPDL::getMeanMass(theId_PHSP);
   std::cout << "theID_PHSP: " << theId_PHSP << "   " << "mass_PHSP: " << mass_PHSP << std::endl;
@@ -136,6 +314,7 @@ int main()
   TH1** h_pmag_pi0 = new TH1*[m];
 
   // Generate the events [PHSP]
+  // NOTE: X_PHSP is probably deprecated; kept intact for backward compatibility.
 
   clock_t tStart_PHSP = clock();
   const unsigned int nevents_PHSP = 16000;
@@ -162,6 +341,480 @@ int main()
     baseParticle_PHSP->deleteTree();
   }
   printf("Time taken to generate events: %.2fs\n", (double)(clock() - tStart_PHSP)/CLOCKS_PER_SEC);
+
+  // Locate active EvtXtoD0D0Bpi0 model instance for deterministic Model-PDF / optional weighted tree
+  EvtXtoD0D0Bpi0* activeXModel = nullptr;
+  {
+    const int ipar_X = theId.getAlias();
+    const int nModes_X = EvtDecayTable::getInstance()->getNMode(ipar_X);
+    for (int imode = 0; imode < nModes_X; ++imode) {
+      EvtDecayBase* dec = EvtDecayTable::getInstance()->getDecay(ipar_X, imode);
+      activeXModel = dynamic_cast<EvtXtoD0D0Bpi0*>(dec);
+      if (activeXModel) break;
+    }
+  }
+  if ((make_model_hists || make_model_tree) && !activeXModel) {
+    std::cout << "Note: X_1(3872) is not configured with X_D0D0BPI0 in XtoD0Dbar0pi0.dec; "
+              << "skipping Model-PDF histograms and X_ModelPDF tree." << std::endl;
+  }
+
+  // Deterministic, noise-free Model-PDF 2D & 1D histograms
+  if (make_model_hists && activeXModel) {
+    clock_t tStart_model = clock();
+    rootfile->cd();
+
+    const double M  = mass;
+    const double m1 = activeXModel->getMD0();
+    const double m2 = activeXModel->getMpi0();
+    const double m3 = activeXModel->getMantiD0();
+    const double sumM2 = M * M + m1 * m1 + m2 * m2 + m3 * m3;
+
+    const double w0 = activeXModel->getPol0();
+    const double w1 = activeXModel->getPol1();
+    const double w2 = activeXModel->getPol2();
+    const double pol_avg = (w0 + w1 + w2) / 3.0;
+
+    const EvtVector4C eps0(0.0, 1.0, 0.0, 0.0);
+    const EvtVector4C eps1(0.0, 0.0, 1.0, 0.0);
+    const EvtVector4C eps2(0.0, 0.0, 0.0, 1.0);
+
+    const int nb = model_dalitz_bins;
+    const int K = model_dalitz_subgrid;
+
+    TH2D* const h_ModelPDF_Dalitz = new TH2D(
+        "h_ModelPDF_Dalitz",
+        "X(3872) #rightarrow D^{0} #bar{D^{0}} #pi^{0} (Model PDF);m^{2}_{D^{0}#pi^{0}} (GeV^{2}/c^{4});m^{2}_{#bar{D^{0}}#pi^{0}} (GeV^{2}/c^{4})",
+        nb, 3.995, 4.035, nb, 3.995, 4.035);
+    TH2D* const h_ModelPDF_Dalitz_Zoom = new TH2D(
+        "h_ModelPDF_Dalitz_Zoom",
+        "X(3872) #rightarrow D^{0} #bar{D^{0}} #pi^{0} (Model PDF);m^{2}_{D^{0}#pi^{0}} (GeV^{2}/c^{4});m^{2}_{#bar{D^{0}}#pi^{0}} (GeV^{2}/c^{4})",
+        nb, 3.999, 4.0285, nb, 3.999, 4.0285);
+    TH2D* const h_ModelPDF_DalitzE = new TH2D(
+        "h_ModelPDF_DalitzE",
+        "X(3872) #rightarrow D^{0} #bar{D^{0}} #pi^{0} (Model PDF);m^{2}_{D^{0}#pi^{0}} (GeV^{2}/c^{4});m^{2}_{#bar{D^{0}}#pi^{0}} (GeV^{2}/c^{4})",
+        nb, 4.017, 4.032, nb, 4.017, 4.032);
+    TH2D* const h_ModelPDF_Dalitz2 = new TH2D(
+        "h_ModelPDF_Dalitz2",
+        "X(3872) #rightarrow D^{0} #bar{D^{0}} #pi^{0} (Model PDF);m^{2}_{D^{0}#pi^{0}} (GeV^{2}/c^{4});m^{2}_{D^{0}#bar{D^{0}}} (GeV^{2}/c^{4})",
+        nb, 3.995, 4.035, nb, 13.90, 13.97);
+
+    TH1D* const h_ModelPDF_s_D0pi0         = new TH1D("h_ModelPDF_s_D0pi0",         "Model PDF: s_{D^{0}#pi^{0}};m^{2}_{D^{0}#pi^{0}} (GeV^{2}/c^{4});Density", 300, 3.999, 4.0285);
+    TH1D* const h_ModelPDF_s_D0Bpi0        = new TH1D("h_ModelPDF_s_D0Bpi0",        "Model PDF: s_{#bar{D^{0}}#pi^{0}};m^{2}_{#bar{D^{0}}#pi^{0}} (GeV^{2}/c^{4});Density", 300, 3.999, 4.0285);
+    TH1D* const h_ModelPDF_s_D0D0B         = new TH1D("h_ModelPDF_s_D0D0B",         "Model PDF: s_{D^{0}#bar{D^{0}}};m^{2}_{D^{0}#bar{D^{0}}} (GeV^{2}/c^{4});Density", 280, 13.90, 13.97);
+    TH1D* const h_ModelPDF_CosTh_D0D0B     = new TH1D("h_ModelPDF_CosTh_D0D0B",     "Model PDF: cos#theta_{D^{0}#bar{D^{0}}};cos#theta_{D^{0}#bar{D^{0}}};Density", 220, -1.1, 1.1);
+    TH1D* const h_ModelPDF_CosTh_D0pi0     = new TH1D("h_ModelPDF_CosTh_D0pi0",     "Model PDF: cos#theta_{D^{0}#pi^{0}};cos#theta_{D^{0}#pi^{0}};Density", 220, -1.1, 1.1);
+    TH1D* const h_ModelPDF_CosTh_D0Bpi0    = new TH1D("h_ModelPDF_CosTh_D0Bpi0",    "Model PDF: cos#theta_{#bar{D^{0}}#pi^{0}};cos#theta_{#bar{D^{0}}#pi^{0}};Density", 220, -1.1, 1.1);
+    TH1D* const h_ModelPDF_pmag_D0         = new TH1D("h_ModelPDF_pmag_D0",         "Model PDF: |p_{D^{0}}|;|p_{D^{0}}| (GeV/c);Density", 260, 0.0, 0.13);
+    TH1D* const h_ModelPDF_pmag_D0B        = new TH1D("h_ModelPDF_pmag_D0B",        "Model PDF: |p_{#bar{D^{0}}}|;|p_{#bar{D^{0}}}| (GeV/c);Density", 260, 0.0, 0.13);
+    TH1D* const h_ModelPDF_pmag_pi0        = new TH1D("h_ModelPDF_pmag_pi0",        "Model PDF: |p_{#pi^{0}}|;|p_{#pi^{0}}| (GeV/c);Density", 300, 0.0, 0.06);
+    TH1D* const h_ModelPDF_Delta_E         = new TH1D("h_ModelPDF_Delta_E",         "Model PDF: #Delta E;m_{X} - (E_{D^{0}} + E_{#bar{D^{0}}}) (GeV);Density", 250, 0.134, 0.145);
+    TH1D* const h_ModelPDF_Delta_m         = new TH1D("h_ModelPDF_Delta_m",         "Model PDF: #Delta m;m_{X} - m_{D^{0}#bar{D^{0}}} (GeV);Density", 250, 0.134, 0.145);
+    TH1D* const h_ModelPDF_cosHel_D0pi0    = new TH1D("h_ModelPDF_cosHel_D0pi0",    "Model PDF: cos#theta_{hel}(D^{0} in D^{0}#pi^{0});cos#theta_{hel}(D^{0});Density", 200, -1.0, 1.0);
+    TH1D* const h_ModelPDF_alpha           = new TH1D("h_ModelPDF_alpha",           "Model PDF: Euler #alpha (azimuth);#alpha (rad);Density", 200, 0.0, EvtConst::twoPi);
+    TH1D* const h_ModelPDF_cosBeta         = new TH1D("h_ModelPDF_cosBeta",         "Model PDF: Euler cos#beta (cos#theta_{#bar{D^{0}}});cos#beta;Density", 200, -1.0, 1.0);
+    TH1D* const h_ModelPDF_gamma           = new TH1D("h_ModelPDF_gamma",           "Model PDF: Euler #gamma (roll);#gamma (rad);Density", 200, 0.0, EvtConst::twoPi);
+    TH1D* const h_ModelPDF_cosTheta_normal = new TH1D("h_ModelPDF_cosTheta_normal", "Model PDF: cos#theta_{normal} (n #propto p_{D^{0}} #times p_{#bar{D^{0}}});cos#theta_{n};Density", 200, -1.0, 1.0);
+
+    auto evalModel2DGrid = [&](TH2D* h, double& I_xx_out, double& I_zz_out, double& I_xz_out,
+                               long& nValidOut, bool fill1Ds) {
+      I_xx_out = 0.0;
+      I_zz_out = 0.0;
+      I_xz_out = 0.0;
+      nValidOut = 0;
+
+      const TAxis* xAx = h->GetXaxis();
+      const TAxis* yAx = h->GetYaxis();
+      const int nx = xAx->GetNbins();
+      const int ny = yAx->GetNbins();
+      const double xMin = xAx->GetXmin(), xMax = xAx->GetXmax();
+      const double yMin = yAx->GetXmin(), yMax = yAx->GetXmax();
+      const double dx = (xMax - xMin) / nx;
+      const double dy = (yMax - yMin) / ny;
+      const double ddx = dx / K;
+      const double ddy = dy / K;
+      const double dArea = ddx * ddy;
+      const double gradStep = 1.0e-8;
+      const double s12_kin_min = (m1 + m2) * (m1 + m2);
+      const double s12_kin_max = (M - m3) * (M - m3);
+
+      for (int ix = 1; ix <= nx; ++ix) {
+        const double x0 = xMin + (ix - 1) * dx;
+        for (int kx = 0; kx < K; ++kx) {
+          const double s12 = x0 + (kx + 0.5) * ddx;
+          if (s12 <= s12_kin_min || s12 >= s12_kin_max) continue;
+
+          double s23_lo_slice = 0.0, s23_hi_slice = 0.0;
+          activeXModel->getDalitzLimits(s12, M, m1, m2, m3, s23_lo_slice, s23_hi_slice);
+          if (s23_hi_slice <= s23_lo_slice) continue;
+
+          const double yLowCut = std::max(yMin, s23_lo_slice);
+          const double yHighCut = std::min(yMax, s23_hi_slice);
+          if (yHighCut <= yLowCut) continue;
+
+          const int iyStart = std::max(1, static_cast<int>(std::floor((yLowCut - yMin) / dy)) + 1);
+          const int iyEnd   = std::min(ny, static_cast<int>(std::floor((yHighCut - yMin) / dy)) + 1);
+
+          for (int iy = iyStart; iy <= iyEnd; ++iy) {
+            const double y0 = yMin + (iy - 1) * dy;
+            double binAdd = 0.0;
+            for (int ky = 0; ky < K; ++ky) {
+              const double s23 = y0 + (ky + 0.5) * ddy;
+              DalitzKinematics kin;
+              if (!ComputeDalitzKinematics(s12, s23, M, m1, m2, m3, activeXModel, kin)) continue;
+
+              EvtVector4R p4_D0, p4_pi0, p4_D0B;
+              BuildCanonicalFourMomenta(kin, p4_D0, p4_pi0, p4_D0B);
+
+              EvtComplex a0(0.0, 0.0), a1(0.0, 0.0), a2(0.0, 0.0);
+              activeXModel->computeAmplitudes(M, p4_D0, p4_pi0, p4_D0B, eps0, eps1, eps2, a0, a1, a2, true);
+
+              const double a0_2 = abs2(a0);
+              const double a2_2 = abs2(a2);
+              const double a1_2 = abs2(a1);
+              const double cellWeight = dArea * pol_avg * (a0_2 + a1_2 + a2_2);
+
+              binAdd += cellWeight;
+              nValidOut++;
+
+              if (fill1Ds) {
+                I_xx_out += dArea * a0_2;
+                I_zz_out += dArea * a2_2;
+                I_xz_out += dArea * (real(a0) * real(a2) + imag(a0) * imag(a2));
+
+                // 1D mass-squared, energy, mass-difference, and momentum distributions via exact sub-cell overlap
+                FillBox1D(h_ModelPDF_s_D0pi0, s12 - 0.5 * ddx, s12 + 0.5 * ddx, cellWeight);
+                FillBox1D(h_ModelPDF_s_D0Bpi0, s23 - 0.5 * ddy, s23 + 0.5 * ddy, cellWeight);
+
+                const double hv_s13 = 0.5 * (ddx + ddy);
+                FillBox1D(h_ModelPDF_s_D0D0B, kin.s13 - hv_s13, kin.s13 + hv_s13, cellWeight);
+
+                const double hv_dm = hv_s13 / (2.0 * std::sqrt(kin.s13));
+                FillBox1D(h_ModelPDF_Delta_m, kin.Delta_m - hv_dm, kin.Delta_m + hv_dm, cellWeight);
+
+                const double hv_dE = hv_s13 / (2.0 * M);
+                FillBox1D(h_ModelPDF_Delta_E, kin.Delta_E - hv_dE, kin.Delta_E + hv_dE, cellWeight);
+
+                const double hv_p1 = (kin.p1 > 1.0e-9) ? (kin.E1 / (2.0 * M * kin.p1)) * (0.5 * ddy) : 0.0;
+                const double hv_p3 = (kin.p3 > 1.0e-9) ? (kin.E3 / (2.0 * M * kin.p3)) * (0.5 * ddx) : 0.0;
+                const double hv_p2 = (kin.p2 > 1.0e-9) ? (kin.E2 / (2.0 * M * kin.p2)) * hv_s13 : 0.0;
+                FillBox1D(h_ModelPDF_pmag_D0,  std::max(0.0, kin.p1 - hv_p1), kin.p1 + hv_p1, cellWeight);
+                FillBox1D(h_ModelPDF_pmag_D0B, std::max(0.0, kin.p3 - hv_p3), kin.p3 + hv_p3, cellWeight);
+                FillBox1D(h_ModelPDF_pmag_pi0, std::max(0.0, kin.p2 - hv_p2), kin.p2 + hv_p2, cellWeight);
+
+                // First-order cell half-widths for opening angles & helicity angle
+                auto evalCosD0D0B = [&](double xs12, double ys23) -> double {
+                  const double lE3 = (M * M + m3 * m3 - xs12) / (2.0 * M);
+                  const double lE1 = (M * M + m1 * m1 - ys23) / (2.0 * M);
+                  const double ls13 = sumM2 - xs12 - ys23;
+                  return CalcCosABUnclamped(lE1, m1, lE3, m3, ls13);
+                };
+                auto evalCosD0pi0 = [&](double xs12, double ys23) -> double {
+                  const double lE3 = (M * M + m3 * m3 - xs12) / (2.0 * M);
+                  const double lE1 = (M * M + m1 * m1 - ys23) / (2.0 * M);
+                  const double lE2 = M - lE1 - lE3;
+                  return CalcCosABUnclamped(lE1, m1, lE2, m2, xs12);
+                };
+                auto evalCosD0Bpi0 = [&](double xs12, double ys23) -> double {
+                  const double lE3 = (M * M + m3 * m3 - xs12) / (2.0 * M);
+                  const double lE1 = (M * M + m1 * m1 - ys23) / (2.0 * M);
+                  const double lE2 = M - lE1 - lE3;
+                  return CalcCosABUnclamped(lE3, m3, lE2, m2, ys23);
+                };
+
+                const double hv_c13 =
+                    std::fabs(evalCosD0D0B(s12 + gradStep, s23) - evalCosD0D0B(s12 - gradStep, s23)) / (2.0 * gradStep) * (0.5 * ddx) +
+                    std::fabs(evalCosD0D0B(s12, s23 + gradStep) - evalCosD0D0B(s12, s23 - gradStep)) / (2.0 * gradStep) * (0.5 * ddy);
+                const double hv_c12 =
+                    std::fabs(evalCosD0pi0(s12 + gradStep, s23) - evalCosD0pi0(s12 - gradStep, s23)) / (2.0 * gradStep) * (0.5 * ddx) +
+                    std::fabs(evalCosD0pi0(s12, s23 + gradStep) - evalCosD0pi0(s12, s23 - gradStep)) / (2.0 * gradStep) * (0.5 * ddy);
+                const double hv_c23 =
+                    std::fabs(evalCosD0Bpi0(s12 + gradStep, s23) - evalCosD0Bpi0(s12 - gradStep, s23)) / (2.0 * gradStep) * (0.5 * ddx) +
+                    std::fabs(evalCosD0Bpi0(s12, s23 + gradStep) - evalCosD0Bpi0(s12, s23 - gradStep)) / (2.0 * gradStep) * (0.5 * ddy);
+
+                FillBox1D(h_ModelPDF_CosTh_D0D0B,
+                          std::max(-1.0, kin.cosTh_D0D0B - hv_c13),
+                          std::min( 1.0, kin.cosTh_D0D0B + hv_c13), cellWeight);
+                FillBox1D(h_ModelPDF_CosTh_D0pi0,
+                          std::max(-1.0, kin.cosTh_D0pi0 - hv_c12),
+                          std::min( 1.0, kin.cosTh_D0pi0 + hv_c12), cellWeight);
+                FillBox1D(h_ModelPDF_CosTh_D0Bpi0,
+                          std::max(-1.0, kin.cosTh_D0Bpi0 - hv_c23),
+                          std::min( 1.0, kin.cosTh_D0Bpi0 + hv_c23), cellWeight);
+
+                double dhel_ds12 = 0.0;
+                if (s12 - gradStep > s12_kin_min && s12 + gradStep < s12_kin_max) {
+                  double lo_m = 0.0, hi_m = 0.0, lo_p = 0.0, hi_p = 0.0;
+                  activeXModel->getDalitzLimits(s12 - gradStep, M, m1, m2, m3, lo_m, hi_m);
+                  activeXModel->getDalitzLimits(s12 + gradStep, M, m1, m2, m3, lo_p, hi_p);
+                  if (hi_m > lo_m && hi_p > lo_p) {
+                    const double h_m = 1.0 - 2.0 * (s23 - lo_m) / (hi_m - lo_m);
+                    const double h_p = 1.0 - 2.0 * (s23 - lo_p) / (hi_p - lo_p);
+                    dhel_ds12 = std::fabs(h_p - h_m) / (2.0 * gradStep);
+                  }
+                }
+                const double dhel_ds23 = 2.0 / (kin.s23_hi - kin.s23_lo);
+                const double hv_hel = dhel_ds12 * (0.5 * ddx) + dhel_ds23 * (0.5 * ddy);
+                FillBox1D(h_ModelPDF_cosHel_D0pi0,
+                          std::max(-1.0, kin.cosHel_D0pi0 - hv_hel),
+                          std::min( 1.0, kin.cosHel_D0pi0 + hv_hel), cellWeight);
+              }
+            }
+            if (binAdd > 0.0) {
+              h->AddBinContent(h->GetBin(ix, iy), binAdd);
+            }
+          }
+        }
+      }
+      h->ResetStats();
+      if (nValidOut > 0) h->SetEntries(static_cast<Double_t>(nValidOut));
+    };
+
+    double I_xx_unused = 0.0, I_zz_unused = 0.0, I_xz_unused = 0.0;
+    long nValid_Dalitz = 0, nValid_Zoom = 0, nValid_E = 0, nValid_Dalitz2 = 0;
+
+    // 1) Full-range Dalitz 2D PDF (and 1Ds if kinematic range ever extends beyond [3.999, 4.0285])
+    double I_xx = 0.0, I_zz = 0.0, I_xz = 0.0;
+    const double s12_kin_min = (m1 + m2) * (m1 + m2);
+    const double s12_kin_max = (M - m3) * (M - m3);
+    const double s23_kin_min = (m2 + m3) * (m2 + m3);
+    const double s23_kin_max = (M - m1) * (M - m1);
+    const bool zoomCoversAllKin =
+        (s12_kin_min >= 3.999 && s12_kin_max <= 4.0285 &&
+         s23_kin_min >= 3.999 && s23_kin_max <= 4.0285);
+
+    if (zoomCoversAllKin) {
+      evalModel2DGrid(h_ModelPDF_Dalitz, I_xx_unused, I_zz_unused, I_xz_unused, nValid_Dalitz, false);
+      evalModel2DGrid(h_ModelPDF_Dalitz_Zoom, I_xx, I_zz, I_xz, nValid_Zoom, true);
+    } else {
+      evalModel2DGrid(h_ModelPDF_Dalitz, I_xx, I_zz, I_xz, nValid_Dalitz, true);
+      evalModel2DGrid(h_ModelPDF_Dalitz_Zoom, I_xx_unused, I_zz_unused, I_xz_unused, nValid_Zoom, false);
+    }
+    const long nValid_1D = zoomCoversAllKin ? nValid_Zoom : nValid_Dalitz;
+    (void)I_xz; // Orthogonality over uniform complementary Euler angles cancels Re(A_x A_z*) in 1D marginals
+
+    for (TH1D* h1d : {
+             h_ModelPDF_s_D0pi0, h_ModelPDF_s_D0Bpi0, h_ModelPDF_s_D0D0B,
+             h_ModelPDF_CosTh_D0D0B, h_ModelPDF_CosTh_D0pi0, h_ModelPDF_CosTh_D0Bpi0,
+             h_ModelPDF_pmag_D0, h_ModelPDF_pmag_D0B, h_ModelPDF_pmag_pi0,
+             h_ModelPDF_Delta_E, h_ModelPDF_Delta_m, h_ModelPDF_cosHel_D0pi0}) {
+      h1d->ResetStats();
+      if (nValid_1D > 0) h1d->SetEntries(static_cast<Double_t>(nValid_1D));
+    }
+
+    // 2) Closed-form 1D marginal PDFs for the 3 Euler angles & decay-plane normal
+    const double inv2Pi = 1.0 / EvtConst::twoPi;
+    const double wT = 0.5 * (w0 + w1);
+    FillAnalytic1D(h_ModelPDF_alpha, [&](double alpha) {
+      const double c = std::cos(alpha);
+      const double s = std::sin(alpha);
+      const double c2 = c * c;
+      const double s2 = s * s;
+      const double c_xx = w0 * (c2 / 6.0 + 0.5 * s2) + w1 * (0.5 * c2 + s2 / 6.0) + w2 / 3.0;
+      const double c_zz = (2.0 / 3.0) * (w0 * c2 + w1 * s2) + w2 / 3.0;
+      return inv2Pi * (c_xx * I_xx + c_zz * I_zz);
+    }, nValid_1D);
+
+    FillAnalytic1D(h_ModelPDF_cosBeta, [&](double c) {
+      const double c2 = c * c;
+      const double c_xx = 0.5 * wT * (1.0 + c2) + 0.5 * w2 * (1.0 - c2);
+      const double c_zz = wT * (1.0 - c2) + w2 * c2;
+      return 0.5 * (c_xx * I_xx + c_zz * I_zz);
+    }, nValid_1D);
+
+    FillAnalytic1D(h_ModelPDF_gamma, [&](double gamma) {
+      const double c = std::cos(gamma);
+      const double s = std::sin(gamma);
+      const double c2 = c * c;
+      const double s2 = s * s;
+      const double c_xx = (w0 + w1) * (c2 / 6.0 + 0.5 * s2) + (2.0 / 3.0) * w2 * c2;
+      const double c_zz = pol_avg;
+      return inv2Pi * (c_xx * I_xx + c_zz * I_zz);
+    }, nValid_1D);
+
+    FillAnalytic1D(h_ModelPDF_cosTheta_normal, [&](double cn) {
+      const double cn2 = cn * cn;
+      return 0.5 * (0.25 * (w0 + w1) * (1.0 + cn2) + 0.5 * w2 * (1.0 - cn2)) * (I_xx + I_zz);
+    }, nValid_1D);
+
+    // 4) High-resolution peak intersection DalitzE 2D PDF
+    evalModel2DGrid(h_ModelPDF_DalitzE, I_xx_unused, I_zz_unused, I_xz_unused, nValid_E, false);
+
+    // 5) Direct (s_D0pi0, s_D0D0B) Dalitz2 2D PDF (unit Jacobian: s23 = sumM2 - s12 - s13)
+    {
+      const TAxis* xAx = h_ModelPDF_Dalitz2->GetXaxis();
+      const TAxis* yAx = h_ModelPDF_Dalitz2->GetYaxis();
+      const int nx = xAx->GetNbins(), ny = yAx->GetNbins();
+      const double xMin = xAx->GetXmin(), xMax = xAx->GetXmax();
+      const double yMin = yAx->GetXmin(), yMax = yAx->GetXmax();
+      const double dx = (xMax - xMin) / nx, dy = (yMax - yMin) / ny;
+      const double ddx = dx / K, ddy = dy / K;
+      const double dArea = ddx * ddy;
+
+      for (int ix = 1; ix <= nx; ++ix) {
+        const double x0 = xMin + (ix - 1) * dx;
+        for (int kx = 0; kx < K; ++kx) {
+          const double s12 = x0 + (kx + 0.5) * ddx;
+          if (s12 <= s12_kin_min || s12 >= s12_kin_max) continue;
+
+          double s23_lo = 0.0, s23_hi = 0.0;
+          activeXModel->getDalitzLimits(s12, M, m1, m2, m3, s23_lo, s23_hi);
+          if (s23_hi <= s23_lo) continue;
+
+          const double s13_lo_slice = sumM2 - s12 - s23_hi;
+          const double s13_hi_slice = sumM2 - s12 - s23_lo;
+          const double yLowCut = std::max(yMin, s13_lo_slice);
+          const double yHighCut = std::min(yMax, s13_hi_slice);
+          if (yHighCut <= yLowCut) continue;
+
+          const int iyStart = std::max(1, static_cast<int>(std::floor((yLowCut - yMin) / dy)) + 1);
+          const int iyEnd   = std::min(ny, static_cast<int>(std::floor((yHighCut - yMin) / dy)) + 1);
+
+          for (int iy = iyStart; iy <= iyEnd; ++iy) {
+            const double y0 = yMin + (iy - 1) * dy;
+            double binAdd = 0.0;
+            for (int ky = 0; ky < K; ++ky) {
+              const double s13 = y0 + (ky + 0.5) * ddy;
+              const double s23 = sumM2 - s12 - s13;
+              DalitzKinematics kin;
+              if (!ComputeDalitzKinematics(s12, s23, M, m1, m2, m3, activeXModel, kin)) continue;
+
+              EvtVector4R p4_D0, p4_pi0, p4_D0B;
+              BuildCanonicalFourMomenta(kin, p4_D0, p4_pi0, p4_D0B);
+
+              EvtComplex a0(0.0, 0.0), a1(0.0, 0.0), a2(0.0, 0.0);
+              activeXModel->computeAmplitudes(M, p4_D0, p4_pi0, p4_D0B, eps0, eps1, eps2, a0, a1, a2, true);
+              binAdd += dArea * pol_avg * (abs2(a0) + abs2(a1) + abs2(a2));
+              nValid_Dalitz2++;
+            }
+            if (binAdd > 0.0) {
+              h_ModelPDF_Dalitz2->AddBinContent(h_ModelPDF_Dalitz2->GetBin(ix, iy), binAdd);
+            }
+          }
+        }
+      }
+      h_ModelPDF_Dalitz2->ResetStats();
+      if (nValid_Dalitz2 > 0) h_ModelPDF_Dalitz2->SetEntries(static_cast<Double_t>(nValid_Dalitz2));
+    }
+
+    printf("Time taken to evaluate deterministic Model-PDF histograms (%dx%d, %dx%d subgrid): %.2fs\n",
+           nb, nb, K, K, (double)(clock() - tStart_model) / CLOCKS_PER_SEC);
+  }
+
+  // Optional 5D weighted flat-phase-space TTree ("X_ModelPDF"), off by default
+  if (make_model_tree && activeXModel) {
+    clock_t tStart_mtree = clock();
+    rootfile->cd();
+    TTree* const roottree_model = new TTree("X_ModelPDF", "");
+
+    double m_px_D0, m_py_D0, m_pz_D0, m_E_D0;
+    double m_px_pi0, m_py_pi0, m_pz_pi0, m_E_pi0;
+    double m_px_D0B, m_py_D0B, m_pz_D0B, m_E_D0B;
+    double m_pmag_D0, m_pmag_pi0, m_pmag_D0B;
+    double m_s_D0pi0, m_s_D0Bpi0, m_s_D0D0B;
+    double m_CosTh_D0D0B, m_CosTh_D0pi0, m_CosTh_D0Bpi0;
+    double m_Delta_E, m_Delta_m;
+    double m_cosHel_D0pi0, m_alpha, m_cosBeta, m_gamma, m_cosTheta_normal;
+    double m_modelWeight;
+
+    roottree_model->Branch("px_D0",  &m_px_D0);
+    roottree_model->Branch("py_D0",  &m_py_D0);
+    roottree_model->Branch("pz_D0",  &m_pz_D0);
+    roottree_model->Branch("E_D0",   &m_E_D0);
+    roottree_model->Branch("px_pi0", &m_px_pi0);
+    roottree_model->Branch("py_pi0", &m_py_pi0);
+    roottree_model->Branch("pz_pi0", &m_pz_pi0);
+    roottree_model->Branch("E_pi0",  &m_E_pi0);
+    roottree_model->Branch("px_D0B", &m_px_D0B);
+    roottree_model->Branch("py_D0B", &m_py_D0B);
+    roottree_model->Branch("pz_D0B", &m_pz_D0B);
+    roottree_model->Branch("E_D0B",  &m_E_D0B);
+    roottree_model->Branch("pmag_D0",  &m_pmag_D0);
+    roottree_model->Branch("pmag_pi0", &m_pmag_pi0);
+    roottree_model->Branch("pmag_D0B", &m_pmag_D0B);
+    roottree_model->Branch("s_D0pi0",  &m_s_D0pi0);
+    roottree_model->Branch("s_D0Bpi0", &m_s_D0Bpi0);
+    roottree_model->Branch("s_D0D0B",  &m_s_D0D0B);
+    roottree_model->Branch("CosTh_D0D0B",  &m_CosTh_D0D0B);
+    roottree_model->Branch("CosTh_D0pi0",  &m_CosTh_D0pi0);
+    roottree_model->Branch("CosTh_D0Bpi0", &m_CosTh_D0Bpi0);
+    roottree_model->Branch("Delta_E", &m_Delta_E);
+    roottree_model->Branch("Delta_m", &m_Delta_m);
+    roottree_model->Branch("cosHel_D0pi0",    &m_cosHel_D0pi0);
+    roottree_model->Branch("alpha",           &m_alpha);
+    roottree_model->Branch("cosBeta",         &m_cosBeta);
+    roottree_model->Branch("gamma",           &m_gamma);
+    roottree_model->Branch("cosTheta_normal", &m_cosTheta_normal);
+    roottree_model->Branch("modelWeight",     &m_modelWeight);
+
+    const double M  = mass;
+    const double m1 = activeXModel->getMD0();
+    const double m2 = activeXModel->getMpi0();
+    const double m3 = activeXModel->getMantiD0();
+    const double s12_min = (m1 + m2) * (m1 + m2);
+    const double s12_max = (M - m3) * (M - m3);
+    const double s23_min = (m2 + m3) * (m2 + m3);
+    const double s23_max = (M - m1) * (M - m1);
+    const double w0 = activeXModel->getPol0();
+    const double w1 = activeXModel->getPol1();
+    const double w2 = activeXModel->getPol2();
+    const EvtVector4C eps0(0.0, 1.0, 0.0, 0.0);
+    const EvtVector4C eps1(0.0, 0.0, 1.0, 0.0);
+    const EvtVector4C eps2(0.0, 0.0, 0.0, 1.0);
+
+    for (unsigned int i = 0; i < nevents_model_tree; ++i) {
+      if (nevents_model_tree >= 10 && (i % (nevents_model_tree / 10) == 0)) {
+        std::cout << i << " of " << nevents_model_tree << " X_ModelPDF events sampled" << std::endl;
+      }
+
+      DalitzKinematics kin;
+      while (!kin.valid) {
+        const double trial_s12 = EvtRandom::Flat(s12_min, s12_max);
+        const double trial_s23 = EvtRandom::Flat(s23_min, s23_max);
+        ComputeDalitzKinematics(trial_s12, trial_s23, M, m1, m2, m3, activeXModel, kin);
+      }
+
+      EvtVector4R p4_D0, p4_pi0, p4_D0B;
+      BuildCanonicalFourMomenta(kin, p4_D0, p4_pi0, p4_D0B);
+
+      m_alpha   = EvtRandom::Flat(EvtConst::twoPi);
+      m_cosBeta = EvtRandom::Flat(-1.0, 1.0);
+      m_gamma   = EvtRandom::Flat(EvtConst::twoPi);
+      const double beta = std::acos(m_cosBeta);
+      p4_D0.applyRotateEuler(m_alpha, beta, m_gamma);
+      p4_pi0.applyRotateEuler(m_alpha, beta, m_gamma);
+      p4_D0B.applyRotateEuler(m_alpha, beta, m_gamma);
+
+      EvtComplex a0(0.0, 0.0), a1(0.0, 0.0), a2(0.0, 0.0);
+      activeXModel->computeAmplitudes(M, p4_D0, p4_pi0, p4_D0B, eps0, eps1, eps2, a0, a1, a2, true);
+      m_modelWeight = w0 * abs2(a0) + w1 * abs2(a1) + w2 * abs2(a2);
+
+      m_px_D0  = p4_D0.get(1);  m_py_D0  = p4_D0.get(2);  m_pz_D0  = p4_D0.get(3);  m_E_D0  = p4_D0.get(0);
+      m_px_pi0 = p4_pi0.get(1); m_py_pi0 = p4_pi0.get(2); m_pz_pi0 = p4_pi0.get(3); m_E_pi0 = p4_pi0.get(0);
+      m_px_D0B = p4_D0B.get(1); m_py_D0B = p4_D0B.get(2); m_pz_D0B = p4_D0B.get(3); m_E_D0B = p4_D0B.get(0);
+
+      m_pmag_D0  = kin.p1;
+      m_pmag_pi0 = kin.p2;
+      m_pmag_D0B = kin.p3;
+      m_s_D0pi0  = kin.s12;
+      m_s_D0Bpi0 = kin.s23;
+      m_s_D0D0B  = kin.s13;
+      m_CosTh_D0D0B  = kin.cosTh_D0D0B;
+      m_CosTh_D0pi0  = kin.cosTh_D0pi0;
+      m_CosTh_D0Bpi0 = kin.cosTh_D0Bpi0;
+      m_Delta_E      = kin.Delta_E;
+      m_Delta_m      = kin.Delta_m;
+      m_cosHel_D0pi0 = kin.cosHel_D0pi0;
+
+      const EvtVector4R n_vec = p4_D0.cross(p4_D0B);
+      const double n_mag = n_vec.d3mag();
+      m_cosTheta_normal = (n_mag > 0.0) ? (n_vec.get(3) / n_mag) : 0.0;
+
+      roottree_model->Fill();
+    }
+
+    printf("Time taken to generate weighted X_ModelPDF tree (%u events): %.2fs\n",
+           nevents_model_tree, (double)(clock() - tStart_mtree) / CLOCKS_PER_SEC);
+  }
 
   // Generate the events [Model]
 

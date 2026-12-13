@@ -75,10 +75,15 @@
 //  D-wave/S-wave tensor algebra when ad/as == 0, skipped the D0 anti-D*0 branch when
 //  D0antiDst0_ON == 0, eliminated duplicate Breakup()/BarrierHQ() evaluations, and
 //  simplified Gamma()/L2().
+//
 //  Added optional 2-channel D*0/anti-D*0 Breit-Wigner + symmetric flat-floor importance
 //  sampling (bwImportanceSampling_ON = 1) via EvtDecayAmp::setWeight(), with cached
 //  per-M_X normalization (computeBWRatioMax()) so prob / weight <= pol_max uniformly
 //  across the X(3872) lineshape in initProbMax().
+//
+//  Refactored amplitude evaluation out of decay() into public computeAmplitudes()
+//  (with optional suppressPrint flag) and added read-only mass, polarization, and
+//  getDalitzLimits() accessors so external code can evaluate the exact model PDF.
 //
 //------------------------------------------------------------------------
 
@@ -402,16 +407,7 @@ void EvtXtoD0D0Bpi0::decay( EvtParticle *X )
   // Increment nEvt
   nEvt++;
   if (nEvt <= nPrintEvt) std::cout << "\n   ***Details for Event #" << nEvt << "\n" << std::endl;
-	  
-  // Input parameters (see "EvtXtoD0D0Bpi0 takes 6+3" comment, above; cached once in init())
-  const EvtComplex& as = _as; // S-WAVE
-  const EvtComplex& ap = _ap; // P-WAVE [must be zero for 1++ -> 0- 0-+ 0- decays]
-  const EvtComplex& ad = _ad; // D-WAVE
-  const double pol0 = _pol0;
-  const double pol1 = _pol1;
-  const double pol2 = _pol2;
-  if (nEvt <= nPrintEvt) std::cout << "as: " << as << "  ap (must be zero): " << ap << "  ad: " << ad << std::endl;
-  
+
   // Generate 4-vectors in phase space (either 2-channel BW importance sampling or flat 3-body PHSP)
   if (bwImportanceSampling_ON != 0)
   {
@@ -421,19 +417,9 @@ void EvtXtoD0D0Bpi0::decay( EvtParticle *X )
   {
     X->initializePhaseSpace( getNDaug(), getDaugs() );
   }
-  
-  // Parent mean mass
-  const double M_X = _M_X;
-  if (nEvt <= nPrintEvt) std::cout <<  "M_X "  << M_X ;
-  // Parent 4-momentum
-  // const EvtVector4R p4_X = X->getP4();
-  const double m_X = X->mass();
-  const EvtVector4R p4_X(m_X,0.0,0.0,0.0); // we want everything in the X rest frame
-  if (nEvt <= nPrintEvt) std::cout <<  ", X->mass() "  << m_X << std::endl ;
 
-  // Define i_ = i
-  const EvtComplex i_(0.0,1.0);
-  
+  const double m_X = X->mass();
+
   // Get Daughters
   const EvtParticle *D0     = X->getDaug(0);
   const EvtParticle *pi0    = X->getDaug(1);
@@ -443,6 +429,51 @@ void EvtXtoD0D0Bpi0::decay( EvtParticle *X )
   const EvtVector4R p4_D0     = D0->getP4(); // i.e. D0 P4 in X rest frame
   const EvtVector4R p4_pi0    = pi0->getP4(); // i.e. pi0 P4 in X rest frame
   const EvtVector4R p4_antiD0 = antiD0->getP4(); // i.e. antiD0 P4 in X rest frame
+
+  // Cache the 3 spin-1 polarization basis vectors of X once per trial
+  const EvtVector4C eps0 = X->eps(0);
+  const EvtVector4C eps1 = X->eps(1);
+  const EvtVector4C eps2 = X->eps(2);
+
+  EvtComplex amp_0(0.0, 0.0), amp_1(0.0, 0.0), amp_2(0.0, 0.0);
+  computeAmplitudes(m_X, p4_D0, p4_pi0, p4_antiD0, eps0, eps1, eps2, amp_0, amp_1, amp_2, false);
+
+  if (_pol0 > 0.00000001) vertex(0, _sqrtPol0 * amp_0 );
+  if (_pol1 > 0.00000001) vertex(1, _sqrtPol1 * amp_1 );
+  if (_pol2 > 0.00000001) vertex(2, _sqrtPol2 * amp_2 );  
+}
+
+void EvtXtoD0D0Bpi0::computeAmplitudes( const double m_X,
+                                         const EvtVector4R& p4_D0,
+                                         const EvtVector4R& p4_pi0,
+                                         const EvtVector4R& p4_antiD0,
+                                         const EvtVector4C& eps0,
+                                         const EvtVector4C& eps1,
+                                         const EvtVector4C& eps2,
+                                         EvtComplex& amp_0,
+                                         EvtComplex& amp_1,
+                                         EvtComplex& amp_2,
+                                         const bool suppressPrint )
+{
+  const unsigned long int saved_nEvt = nEvt;
+  if (suppressPrint) nEvt = nPrintEvt + 1;
+
+  // Input parameters (see "EvtXtoD0D0Bpi0 takes 6+3" comment, above; cached once in init())
+  const EvtComplex& as = _as; // S-WAVE
+  const EvtComplex& ap = _ap; // P-WAVE [must be zero for 1++ -> 0- 0-+ 0- decays]
+  const EvtComplex& ad = _ad; // D-WAVE
+  if (nEvt <= nPrintEvt) std::cout << "as: " << as << "  ap (must be zero): " << ap << "  ad: " << ad << std::endl;
+
+  // Parent mean mass
+  const double M_X = _M_X;
+  if (nEvt <= nPrintEvt) std::cout <<  "M_X "  << M_X ;
+  // Parent 4-momentum
+  // const EvtVector4R p4_X = X->getP4();
+  const EvtVector4R p4_X(m_X,0.0,0.0,0.0); // we want everything in the X rest frame
+  if (nEvt <= nPrintEvt) std::cout <<  ", X->mass() "  << m_X << std::endl ;
+
+  // Define i_ = i
+  const EvtComplex i_(0.0,1.0);
   
   // Daughter mean mass (cached in init())
   const double M_D0     = _M_D0;
@@ -575,10 +606,7 @@ void EvtXtoD0D0Bpi0::decay( EvtParticle *X )
 	    if (D0antiDst0_ON != 0) std::cout << "BW_D0antiDst0_lineshape AMP at pole:" << 1 / ( - i_ * M_antiDst0* Gamma_D0antiDst0 ) << std::endl;
   }
 
-  // Cache the 3 spin-1 polarization basis vectors of X once per trial
-  const EvtVector4C eps0 = X->eps(0);
-  const EvtVector4C eps1 = X->eps(1);
-  const EvtVector4C eps2 = X->eps(2);
+  // 3 spin-1 polarization basis vectors of X (eps0, eps1, eps2) are passed in above
 
   // Calculate spin factors
 
@@ -890,9 +918,9 @@ void EvtXtoD0D0Bpi0::decay( EvtParticle *X )
   // Normalize by 1/sqrt(2) only when explicitly summing the swapped final state
   const double swap_norm = _swap_norm;
 
-  EvtComplex amp_0 = (total_0 + swap_ON * total_0_swap) * swap_norm;
-  EvtComplex amp_1 = (total_1 + swap_ON * total_1_swap) * swap_norm;
-  EvtComplex amp_2 = (total_2 + swap_ON * total_2_swap) * swap_norm;
+  amp_0 = (total_0 + swap_ON * total_0_swap) * swap_norm;
+  amp_1 = (total_1 + swap_ON * total_1_swap) * swap_norm;
+  amp_2 = (total_2 + swap_ON * total_2_swap) * swap_norm;
 
   // When both D0antiDst0_ON = 1 and swap_ON = 1, total_k is already C = +1 symmetric
   // (total_k_swap == total_k), so summing both superpositions introduces an extra sqrt(2)
@@ -906,10 +934,8 @@ void EvtXtoD0D0Bpi0::decay( EvtParticle *X )
     amp_1 *= double_sym_norm;
     amp_2 *= double_sym_norm;
   }
-  
-  if (pol0 > 0.00000001) vertex(0, _sqrtPol0 * amp_0 );
-  if (pol1 > 0.00000001) vertex(1, _sqrtPol1 * amp_1 );
-  if (pol2 > 0.00000001) vertex(2, _sqrtPol2 * amp_2 );  
+
+  if (suppressPrint) nEvt = saved_nEvt;
 }
 
 double EvtXtoD0D0Bpi0::Breakup( const double& m12, const double& m1, const double& m2 )
