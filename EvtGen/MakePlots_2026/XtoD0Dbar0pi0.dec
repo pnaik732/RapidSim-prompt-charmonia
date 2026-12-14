@@ -48,6 +48,11 @@ Decay X_1(3872)
 #0.5000	anti-D*0  D0	        VVS_PWAVE	0.0 0.0 0.0 0.0 1.0 0.0; # D-wave only
 Enddecay
 
+# NOTE: Decay D*0 and Decay anti-D*0 below currently select D0 gamma (VSP_PWAVE) while
+# Particle D*0/anti-D*0 widths on lines 22-23 are set to 43 keV (for D0 pi0). This does
+# not affect X_D0D0BPI0 (which decays X -> D0 pi0 anti-D0 directly), but if you uncomment
+# VVS_PWAVE above, keep Decay D*0/anti-D*0 and the D*0/anti-D*0 width consistent
+# (D0 pi0 VSS with 43 keV, or D0 gamma VSP_PWAVE with 26 keV).
 Decay D*0
 #1.0000  D0	pi0	 VSS; #[Reconstructed PDG2011]
 1.0000 D0      gamma   VSP_PWAVE; #[Reconstructed PDG2011]

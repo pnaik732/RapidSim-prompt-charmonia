@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <vector>
 
 #include "TCanvas.h"
 #include "TFile.h"
@@ -130,9 +131,16 @@ void FillBox1D(TH1D* h, double v_lo, double v_hi, double w)
   const int nb = ax->GetNbins();
   const double xmin = ax->GetXmin();
   const double xmax = ax->GetXmax();
-  const double totalLen = v_hi - v_lo;
   const double bw = (xmax - xmin) / nb;
 
+  const int b0 = std::max(1, std::min(nb, static_cast<int>(std::floor((v_lo - xmin) / bw)) + 1));
+  const int b1 = std::max(1, std::min(nb, static_cast<int>(std::floor((v_hi - xmin) / bw)) + 1));
+  if (b0 == b1 && v_lo >= xmin && v_hi <= xmax) {
+    h->AddBinContent(b0, w);
+    return;
+  }
+
+  const double totalLen = v_hi - v_lo;
   if (v_lo < xmin) {
     h->AddBinContent(0, w * ((std::min(v_hi, xmin) - v_lo) / totalLen));
   }
@@ -144,8 +152,6 @@ void FillBox1D(TH1D* h, double v_lo, double v_hi, double w)
   const double c_hi = std::min(v_hi, xmax);
   if (c_hi <= c_lo) return;
 
-  const int b0 = std::max(1, std::min(nb, static_cast<int>(std::floor((c_lo - xmin) / bw)) + 1));
-  const int b1 = std::max(1, std::min(nb, static_cast<int>(std::floor((c_hi - xmin) / bw)) + 1));
   for (int b = b0; b <= b1; ++b) {
     const double blo = xmin + (b - 1) * bw;
     const double bhi = (b == nb) ? xmax : (xmin + b * bw);
@@ -154,6 +160,146 @@ void FillBox1D(TH1D* h, double v_lo, double v_hi, double w)
       h->AddBinContent(b, w * (ov / totalLen));
     }
   }
+}
+
+// Map momentum bins back to s(p) = M^2 + m^2 - 2*M*sqrt(m^2 + p^2) so
+// p_D0 and p_D0B remain exact near threshold (where dp/ds diverges as 1/p).
+void FillMomentumBox1D(
+    TH1D* h, double s_lo, double s_hi, double M, double m_part, double w)
+{
+  const double M2pm2 = M * M + m_part * m_part;
+  const double twoM = 2.0 * M;
+  auto calcP = [&](double sVal) {
+    const double E = (M2pm2 - sVal) / twoM;
+    return std::sqrt(std::max(0.0, E * E - m_part * m_part));
+  };
+
+  if (!(s_hi > s_lo)) {
+    h->Fill(calcP(0.5 * (s_lo + s_hi)), w);
+    return;
+  }
+
+  const double p_lo = calcP(s_hi);
+  const double p_hi = calcP(s_lo);
+  TAxis* ax = h->GetXaxis();
+  const int nb = ax->GetNbins();
+  const double xmin = ax->GetXmin();
+  const double xmax = ax->GetXmax();
+  const double bw = (xmax - xmin) / nb;
+
+  const int b0 = std::max(1, std::min(nb, static_cast<int>(std::floor((p_lo - xmin) / bw)) + 1));
+  const int b1 = std::max(1, std::min(nb, static_cast<int>(std::floor((p_hi - xmin) / bw)) + 1));
+  if (b0 == b1 && p_lo >= xmin && p_hi <= xmax) {
+    h->AddBinContent(b0, w);
+    return;
+  }
+
+  const double totalLen = s_hi - s_lo;
+  if (p_lo < xmin) {
+    const double s_xmin = M2pm2 - twoM * std::hypot(m_part, xmin);
+    if (s_hi > s_xmin) h->AddBinContent(0, w * ((s_hi - std::max(s_lo, s_xmin)) / totalLen));
+  }
+  if (p_hi > xmax) {
+    const double s_xmax = M2pm2 - twoM * std::hypot(m_part, xmax);
+    if (s_xmax > s_lo) h->AddBinContent(nb + 1, w * ((std::min(s_hi, s_xmax) - s_lo) / totalLen));
+  }
+
+  for (int b = b0; b <= b1; ++b) {
+    const double blo = xmin + (b - 1) * bw;
+    const double bhi = (b == nb) ? xmax : (xmin + b * bw);
+    const double s_b_lo = M2pm2 - twoM * std::hypot(m_part, bhi);
+    const double s_b_hi = M2pm2 - twoM * std::hypot(m_part, blo);
+    const double ov = std::min(s_hi, s_b_hi) - std::max(s_lo, s_b_lo);
+    if (ov > 0.0) {
+      h->AddBinContent(b, w * (ov / totalLen));
+    }
+  }
+}
+
+// Build N+1 monotonically increasing grid edges over [s_min, s_max] spaced uniformly in
+// a 50% Cauchy + 50% flat CDF blend so narrow D*0/anti-D*0 bands and the non-resonant
+// continuum are both densely sampled without Cartesian grid-step aliasing.
+std::vector<double> BuildCauchyFlatGrid(
+    double s_min, double s_max, double m_res, double gamma_res, int N)
+{
+  std::vector<double> edges(N + 1);
+  edges[0] = s_min;
+  edges[N] = s_max;
+  if (N <= 1 || !(s_max > s_min)) return edges;
+
+  const double s0 = m_res * m_res;
+  const double gamma_s = (m_res > 0.0 && gamma_res > 0.0) ? (m_res * gamma_res) : 0.0;
+  const double atan_min = (gamma_s > 0.0) ? std::atan((s_min - s0) / gamma_s) : 0.0;
+  const double atan_max = (gamma_s > 0.0) ? std::atan((s_max - s0) / gamma_s) : 0.0;
+  const double atan_span = atan_max - atan_min;
+
+  if (!(gamma_s > 0.0) || !(atan_span > 0.0)) {
+    const double ds = (s_max - s_min) / N;
+    for (int i = 1; i < N; ++i) edges[i] = s_min + i * ds;
+    return edges;
+  }
+
+  const double s_span = s_max - s_min;
+  auto cdf = [&](double s) {
+    const double u_cauchy = (std::atan((s - s0) / gamma_s) - atan_min) / atan_span;
+    const double u_flat = (s - s_min) / s_span;
+    return 0.5 * (u_cauchy + u_flat);
+  };
+
+  for (int i = 1; i < N; ++i) {
+    const double target = static_cast<double>(i) / N;
+    double lo = edges[i - 1];
+    double hi = s_max;
+    for (int it = 0; it < 60; ++it) {
+      const double mid = 0.5 * (lo + hi);
+      if (cdf(mid) < target) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    edges[i] = 0.5 * (lo + hi);
+  }
+  return edges;
+}
+
+double ComputeMinDecayThreshold(const EvtId& parentId)
+{
+  const EvtId idDst0     = EvtPDL::getId("D*0");
+  const EvtId idAntiDst0 = EvtPDL::getId("anti-D*0");
+
+  auto minDaughterMass = [&](const EvtId& daugId) -> double {
+    if (daugId == idDst0 || daugId == idAntiDst0) {
+      const int ipar = daugId.getAlias();
+      const int nModes = EvtDecayTable::getInstance()->getNMode(ipar);
+      double minModeSum = 1.0e9;
+      for (int im = 0; im < nModes; ++im) {
+        EvtDecayBase* dec = EvtDecayTable::getInstance()->getDecay(ipar, im);
+        if (!dec) continue;
+        double sum = 0.0;
+        for (int k = 0; k < dec->getNDaug(); ++k) {
+          sum += EvtPDL::getMeanMass(dec->getDaug(k));
+        }
+        minModeSum = std::min(minModeSum, sum);
+      }
+      if (minModeSum < 1.0e8) return minModeSum;
+    }
+    return EvtPDL::getMeanMass(daugId);
+  };
+
+  const int ipar = parentId.getAlias();
+  const int nModes = EvtDecayTable::getInstance()->getNMode(ipar);
+  double minThresh = 1.0e9;
+  for (int im = 0; im < nModes; ++im) {
+    EvtDecayBase* dec = EvtDecayTable::getInstance()->getDecay(ipar, im);
+    if (!dec) continue;
+    double sum = 0.0;
+    for (int k = 0; k < dec->getNDaug(); ++k) {
+      sum += minDaughterMass(dec->getDaug(k));
+    }
+    minThresh = std::min(minThresh, sum);
+  }
+  return (minThresh < 1.0e8) ? (minThresh + 1.0e-5) : 0.0; // +10 keV to clear pi0 width
 }
 
 template <typename Func>
@@ -233,11 +379,8 @@ int main()
   const EvtId theId = EvtPDL::getId("X_1(3872)");
   const double mass = EvtPDL::getMeanMass(theId);
   const EvtVector4R pInit(mass, 0.0, 0.0, 0.0); // Nominal mass (used when use_variable_X_mass == false)
-  const double m_thresh_D0D0Bpi0 = EvtPDL::getMeanMass(EvtPDL::getId("D0"))
-                                 + EvtPDL::getMeanMass(EvtPDL::getId("pi0"))
-                                 + EvtPDL::getMeanMass(EvtPDL::getId("anti-D0"))
-                                 + 1.0e-5; // 10 keV above threshold (clears pi0 width)
-  std::cout << "theID: " << theId << "   " << "mass: " << mass << std::endl;
+  const double m_thresh_X = ComputeMinDecayThreshold(theId);
+  std::cout << "theID: " << theId << "   " << "mass: " << mass << "   " << "m_thresh_X: " << m_thresh_X << std::endl;
 
   // Set up the parent particle [decay to PHSP only, for projections]
   // NOTE: X_PHSP (using myX_1(3872) below) is probably deprecated; kept intact for backward
@@ -428,11 +571,7 @@ int main()
     TH1D* const h_ModelPDF_gamma           = new TH1D("h_ModelPDF_gamma",           "Model PDF: Euler #gamma (roll);#gamma (rad);Density", 200, 0.0, EvtConst::twoPi);
     TH1D* const h_ModelPDF_cosTheta_normal = new TH1D("h_ModelPDF_cosTheta_normal", "Model PDF: cos#theta_{normal} (n #propto p_{D^{0}} #times p_{#bar{D^{0}}});cos#theta_{n};Density", 200, -1.0, 1.0);
 
-    auto evalModel2DGrid = [&](TH2D* h, double& I_xx_out, double& I_zz_out, double& I_xz_out,
-                               long& nValidOut, bool fill1Ds) {
-      I_xx_out = 0.0;
-      I_zz_out = 0.0;
-      I_xz_out = 0.0;
+    auto evalModel2DGrid = [&](TH2D* h, long& nValidOut) {
       nValidOut = 0;
 
       const TAxis* xAx = h->GetXaxis();
@@ -446,15 +585,14 @@ int main()
       const double ddx = dx / K;
       const double ddy = dy / K;
       const double dArea = ddx * ddy;
-      const double gradStep = 1.0e-8;
-      const double s12_kin_min = (m1 + m2) * (m1 + m2);
-      const double s12_kin_max = (M - m3) * (M - m3);
+      const double s12_kin_min_grid = (m1 + m2) * (m1 + m2);
+      const double s12_kin_max_grid = (M - m3) * (M - m3);
 
       for (int ix = 1; ix <= nx; ++ix) {
         const double x0 = xMin + (ix - 1) * dx;
         for (int kx = 0; kx < K; ++kx) {
           const double s12 = x0 + (kx + 0.5) * ddx;
-          if (s12 <= s12_kin_min || s12 >= s12_kin_max) continue;
+          if (s12 <= s12_kin_min_grid || s12 >= s12_kin_max_grid) continue;
 
           double s23_lo_slice = 0.0, s23_hi_slice = 0.0;
           activeXModel->getDalitzLimits(s12, M, m1, m2, m3, s23_lo_slice, s23_hi_slice);
@@ -488,89 +626,6 @@ int main()
 
               binAdd += cellWeight;
               nValidOut++;
-
-              if (fill1Ds) {
-                I_xx_out += dArea * a0_2;
-                I_zz_out += dArea * a2_2;
-                I_xz_out += dArea * (real(a0) * real(a2) + imag(a0) * imag(a2));
-
-                // 1D mass-squared, energy, mass-difference, and momentum distributions via exact sub-cell overlap
-                FillBox1D(h_ModelPDF_s_D0pi0, s12 - 0.5 * ddx, s12 + 0.5 * ddx, cellWeight);
-                FillBox1D(h_ModelPDF_s_D0Bpi0, s23 - 0.5 * ddy, s23 + 0.5 * ddy, cellWeight);
-
-                const double hv_s13 = 0.5 * (ddx + ddy);
-                FillBox1D(h_ModelPDF_s_D0D0B, kin.s13 - hv_s13, kin.s13 + hv_s13, cellWeight);
-
-                const double hv_dm = hv_s13 / (2.0 * std::sqrt(kin.s13));
-                FillBox1D(h_ModelPDF_Delta_m, kin.Delta_m - hv_dm, kin.Delta_m + hv_dm, cellWeight);
-
-                const double hv_dE = hv_s13 / (2.0 * M);
-                FillBox1D(h_ModelPDF_Delta_E, kin.Delta_E - hv_dE, kin.Delta_E + hv_dE, cellWeight);
-
-                const double hv_p1 = (kin.p1 > 1.0e-9) ? (kin.E1 / (2.0 * M * kin.p1)) * (0.5 * ddy) : 0.0;
-                const double hv_p3 = (kin.p3 > 1.0e-9) ? (kin.E3 / (2.0 * M * kin.p3)) * (0.5 * ddx) : 0.0;
-                const double hv_p2 = (kin.p2 > 1.0e-9) ? (kin.E2 / (2.0 * M * kin.p2)) * hv_s13 : 0.0;
-                FillBox1D(h_ModelPDF_pmag_D0,  std::max(0.0, kin.p1 - hv_p1), kin.p1 + hv_p1, cellWeight);
-                FillBox1D(h_ModelPDF_pmag_D0B, std::max(0.0, kin.p3 - hv_p3), kin.p3 + hv_p3, cellWeight);
-                FillBox1D(h_ModelPDF_pmag_pi0, std::max(0.0, kin.p2 - hv_p2), kin.p2 + hv_p2, cellWeight);
-
-                // First-order cell half-widths for opening angles & helicity angle
-                auto evalCosD0D0B = [&](double xs12, double ys23) -> double {
-                  const double lE3 = (M * M + m3 * m3 - xs12) / (2.0 * M);
-                  const double lE1 = (M * M + m1 * m1 - ys23) / (2.0 * M);
-                  const double ls13 = sumM2 - xs12 - ys23;
-                  return CalcCosABUnclamped(lE1, m1, lE3, m3, ls13);
-                };
-                auto evalCosD0pi0 = [&](double xs12, double ys23) -> double {
-                  const double lE3 = (M * M + m3 * m3 - xs12) / (2.0 * M);
-                  const double lE1 = (M * M + m1 * m1 - ys23) / (2.0 * M);
-                  const double lE2 = M - lE1 - lE3;
-                  return CalcCosABUnclamped(lE1, m1, lE2, m2, xs12);
-                };
-                auto evalCosD0Bpi0 = [&](double xs12, double ys23) -> double {
-                  const double lE3 = (M * M + m3 * m3 - xs12) / (2.0 * M);
-                  const double lE1 = (M * M + m1 * m1 - ys23) / (2.0 * M);
-                  const double lE2 = M - lE1 - lE3;
-                  return CalcCosABUnclamped(lE3, m3, lE2, m2, ys23);
-                };
-
-                const double hv_c13 =
-                    std::fabs(evalCosD0D0B(s12 + gradStep, s23) - evalCosD0D0B(s12 - gradStep, s23)) / (2.0 * gradStep) * (0.5 * ddx) +
-                    std::fabs(evalCosD0D0B(s12, s23 + gradStep) - evalCosD0D0B(s12, s23 - gradStep)) / (2.0 * gradStep) * (0.5 * ddy);
-                const double hv_c12 =
-                    std::fabs(evalCosD0pi0(s12 + gradStep, s23) - evalCosD0pi0(s12 - gradStep, s23)) / (2.0 * gradStep) * (0.5 * ddx) +
-                    std::fabs(evalCosD0pi0(s12, s23 + gradStep) - evalCosD0pi0(s12, s23 - gradStep)) / (2.0 * gradStep) * (0.5 * ddy);
-                const double hv_c23 =
-                    std::fabs(evalCosD0Bpi0(s12 + gradStep, s23) - evalCosD0Bpi0(s12 - gradStep, s23)) / (2.0 * gradStep) * (0.5 * ddx) +
-                    std::fabs(evalCosD0Bpi0(s12, s23 + gradStep) - evalCosD0Bpi0(s12, s23 - gradStep)) / (2.0 * gradStep) * (0.5 * ddy);
-
-                FillBox1D(h_ModelPDF_CosTh_D0D0B,
-                          std::max(-1.0, kin.cosTh_D0D0B - hv_c13),
-                          std::min( 1.0, kin.cosTh_D0D0B + hv_c13), cellWeight);
-                FillBox1D(h_ModelPDF_CosTh_D0pi0,
-                          std::max(-1.0, kin.cosTh_D0pi0 - hv_c12),
-                          std::min( 1.0, kin.cosTh_D0pi0 + hv_c12), cellWeight);
-                FillBox1D(h_ModelPDF_CosTh_D0Bpi0,
-                          std::max(-1.0, kin.cosTh_D0Bpi0 - hv_c23),
-                          std::min( 1.0, kin.cosTh_D0Bpi0 + hv_c23), cellWeight);
-
-                double dhel_ds12 = 0.0;
-                if (s12 - gradStep > s12_kin_min && s12 + gradStep < s12_kin_max) {
-                  double lo_m = 0.0, hi_m = 0.0, lo_p = 0.0, hi_p = 0.0;
-                  activeXModel->getDalitzLimits(s12 - gradStep, M, m1, m2, m3, lo_m, hi_m);
-                  activeXModel->getDalitzLimits(s12 + gradStep, M, m1, m2, m3, lo_p, hi_p);
-                  if (hi_m > lo_m && hi_p > lo_p) {
-                    const double h_m = 1.0 - 2.0 * (s23 - lo_m) / (hi_m - lo_m);
-                    const double h_p = 1.0 - 2.0 * (s23 - lo_p) / (hi_p - lo_p);
-                    dhel_ds12 = std::fabs(h_p - h_m) / (2.0 * gradStep);
-                  }
-                }
-                const double dhel_ds23 = 2.0 / (kin.s23_hi - kin.s23_lo);
-                const double hv_hel = dhel_ds12 * (0.5 * ddx) + dhel_ds23 * (0.5 * ddy);
-                FillBox1D(h_ModelPDF_cosHel_D0pi0,
-                          std::max(-1.0, kin.cosHel_D0pi0 - hv_hel),
-                          std::min( 1.0, kin.cosHel_D0pi0 + hv_hel), cellWeight);
-              }
             }
             if (binAdd > 0.0) {
               h->AddBinContent(h->GetBin(ix, iy), binAdd);
@@ -582,28 +637,111 @@ int main()
       if (nValidOut > 0) h->SetEntries(static_cast<Double_t>(nValidOut));
     };
 
-    double I_xx_unused = 0.0, I_zz_unused = 0.0, I_xz_unused = 0.0;
     long nValid_Dalitz = 0, nValid_Zoom = 0, nValid_E = 0, nValid_Dalitz2 = 0;
 
-    // 1) Full-range Dalitz 2D PDF (and 1Ds if kinematic range ever extends beyond [3.999, 4.0285])
-    double I_xx = 0.0, I_zz = 0.0, I_xz = 0.0;
+    // 1) Full-range and zoomed Dalitz 2D PDFs on uniform Cartesian grids
     const double s12_kin_min = (m1 + m2) * (m1 + m2);
     const double s12_kin_max = (M - m3) * (M - m3);
     const double s23_kin_min = (m2 + m3) * (m2 + m3);
     const double s23_kin_max = (M - m1) * (M - m1);
-    const bool zoomCoversAllKin =
-        (s12_kin_min >= 3.999 && s12_kin_max <= 4.0285 &&
-         s23_kin_min >= 3.999 && s23_kin_max <= 4.0285);
 
-    if (zoomCoversAllKin) {
-      evalModel2DGrid(h_ModelPDF_Dalitz, I_xx_unused, I_zz_unused, I_xz_unused, nValid_Dalitz, false);
-      evalModel2DGrid(h_ModelPDF_Dalitz_Zoom, I_xx, I_zz, I_xz, nValid_Zoom, true);
-    } else {
-      evalModel2DGrid(h_ModelPDF_Dalitz, I_xx, I_zz, I_xz, nValid_Dalitz, true);
-      evalModel2DGrid(h_ModelPDF_Dalitz_Zoom, I_xx_unused, I_zz_unused, I_xz_unused, nValid_Zoom, false);
+    evalModel2DGrid(h_ModelPDF_Dalitz, nValid_Dalitz);
+    evalModel2DGrid(h_ModelPDF_Dalitz_Zoom, nValid_Zoom);
+    (void)nValid_Dalitz;
+    (void)nValid_Zoom;
+
+    // 1b) Boundary-fitted, diagonal-split Cauchy+flat quadrature for 1D internal marginals & I_xx/I_zz
+    // Partitioning cleanly along s23 == s12 removes Cartesian boundary depletion near cos = +/-1
+    // while keeping D*0 (s12) and anti-D*0 (s23) narrow ridges densely resolved.
+    double I_xx = 0.0, I_zz = 0.0;
+    long nValid_1D = 0;
+    {
+      const int N_s = 1600;
+      const int N_y = 600;
+      const EvtId idDst0 = EvtPDL::getId("D*0");
+      const EvtId idAntiDst0 = EvtPDL::getId("anti-D*0");
+      const double m_Dst0 = (idDst0.getId() >= 0) ? EvtPDL::getMeanMass(idDst0) : 2.00685;
+      const double g_Dst0 = (idDst0.getId() >= 0) ? EvtPDL::getWidth(idDst0) : 0.0;
+      const double m_antiDst0 = (idAntiDst0.getId() >= 0) ? EvtPDL::getMeanMass(idAntiDst0) : m_Dst0;
+      const double g_antiDst0 = (idAntiDst0.getId() >= 0) ? EvtPDL::getWidth(idAntiDst0) : g_Dst0;
+
+      const std::vector<double> s12_edges = BuildCauchyFlatGrid(s12_kin_min, s12_kin_max, m_Dst0, g_Dst0, N_s);
+      const std::vector<double> s23_edges = BuildCauchyFlatGrid(s23_kin_min, s23_kin_max, m_antiDst0, g_antiDst0, N_s);
+
+      auto eval1DPoint = [&](double s12_cell_lo, double s12_cell_hi, double s23_cell_lo, double s23_cell_hi) {
+        const double s12 = 0.5 * (s12_cell_lo + s12_cell_hi);
+        const double s23 = 0.5 * (s23_cell_lo + s23_cell_hi);
+        const double dArea = (s12_cell_hi - s12_cell_lo) * (s23_cell_hi - s23_cell_lo);
+        if (!(dArea > 0.0)) return;
+
+        DalitzKinematics kin;
+        if (!ComputeDalitzKinematics(s12, s23, M, m1, m2, m3, activeXModel, kin)) return;
+
+        EvtVector4R p4_D0, p4_pi0, p4_D0B;
+        BuildCanonicalFourMomenta(kin, p4_D0, p4_pi0, p4_D0B);
+
+        EvtComplex a0(0.0, 0.0), a1(0.0, 0.0), a2(0.0, 0.0);
+        activeXModel->computeAmplitudes(M, p4_D0, p4_pi0, p4_D0B, eps0, eps1, eps2, a0, a1, a2, true);
+
+        const double a0_2 = abs2(a0);
+        const double a1_2 = abs2(a1);
+        const double a2_2 = abs2(a2);
+        const double cellWeight = dArea * pol_avg * (a0_2 + a1_2 + a2_2);
+
+        I_xx += dArea * a0_2;
+        I_zz += dArea * a2_2;
+        nValid_1D++;
+
+        // Exact cell-interval distribution eliminates outer-slice moire on single-coordinate observables
+        FillBox1D(h_ModelPDF_s_D0pi0, s12_cell_lo, s12_cell_hi, cellWeight);
+        FillBox1D(h_ModelPDF_s_D0Bpi0, s23_cell_lo, s23_cell_hi, cellWeight);
+        FillMomentumBox1D(h_ModelPDF_pmag_D0, s23_cell_lo, s23_cell_hi, M, m1, cellWeight);
+        FillMomentumBox1D(h_ModelPDF_pmag_D0B, s12_cell_lo, s12_cell_hi, M, m3, cellWeight);
+
+        h_ModelPDF_s_D0D0B->Fill(kin.s13, cellWeight);
+        h_ModelPDF_CosTh_D0D0B->Fill(kin.cosTh_D0D0B, cellWeight);
+        h_ModelPDF_CosTh_D0pi0->Fill(kin.cosTh_D0pi0, cellWeight);
+        h_ModelPDF_CosTh_D0Bpi0->Fill(kin.cosTh_D0Bpi0, cellWeight);
+        h_ModelPDF_pmag_pi0->Fill(kin.p2, cellWeight);
+        h_ModelPDF_Delta_E->Fill(kin.Delta_E, cellWeight);
+        h_ModelPDF_Delta_m->Fill(kin.Delta_m, cellWeight);
+        h_ModelPDF_cosHel_D0pi0->Fill(kin.cosHel_D0pi0, cellWeight);
+      };
+
+      // Half 1: s23 <= s12 (resolves D*0 resonance along s12 and exact Dalitz boundary)
+      for (int i = 0; i < N_s; ++i) {
+        if (!(s12_edges[i + 1] > s12_edges[i])) continue;
+        const double s12 = 0.5 * (s12_edges[i] + s12_edges[i + 1]);
+
+        double s23_lo = 0.0, s23_hi = 0.0;
+        activeXModel->getDalitzLimits(s12, M, m1, m2, m3, s23_lo, s23_hi);
+        const double y_hi = std::min(s23_hi, s12);
+        if (!(y_hi > s23_lo)) continue;
+
+        const double dy = (y_hi - s23_lo) / N_y;
+        for (int j = 0; j < N_y; ++j) {
+          eval1DPoint(s12_edges[i], s12_edges[i + 1],
+                      s23_lo + j * dy, (j + 1 == N_y) ? y_hi : (s23_lo + (j + 1) * dy));
+        }
+      }
+
+      // Half 2: s12 < s23 (resolves anti-D*0 resonance along s23 and exact Dalitz boundary)
+      for (int i = 0; i < N_s; ++i) {
+        if (!(s23_edges[i + 1] > s23_edges[i])) continue;
+        const double s23 = 0.5 * (s23_edges[i] + s23_edges[i + 1]);
+
+        double s12_lo = 0.0, s12_hi = 0.0;
+        activeXModel->getDalitzLimits(s23, M, m3, m2, m1, s12_lo, s12_hi);
+        const double x_hi = std::min(s12_hi, s23);
+        if (!(x_hi > s12_lo)) continue;
+
+        const double dx = (x_hi - s12_lo) / N_y;
+        for (int j = 0; j < N_y; ++j) {
+          eval1DPoint(s12_lo + j * dx, (j + 1 == N_y) ? x_hi : (s12_lo + (j + 1) * dx),
+                      s23_edges[i], s23_edges[i + 1]);
+        }
+      }
     }
-    const long nValid_1D = zoomCoversAllKin ? nValid_Zoom : nValid_Dalitz;
-    (void)I_xz; // Orthogonality over uniform complementary Euler angles cancels Re(A_x A_z*) in 1D marginals
 
     for (TH1D* h1d : {
              h_ModelPDF_s_D0pi0, h_ModelPDF_s_D0Bpi0, h_ModelPDF_s_D0D0B,
@@ -650,7 +788,8 @@ int main()
     }, nValid_1D);
 
     // 4) High-resolution peak intersection DalitzE 2D PDF
-    evalModel2DGrid(h_ModelPDF_DalitzE, I_xx_unused, I_zz_unused, I_xz_unused, nValid_E, false);
+    evalModel2DGrid(h_ModelPDF_DalitzE, nValid_E);
+    (void)nValid_E;
 
     // 5) Direct (s_D0pi0, s_D0D0B) Dalitz2 2D PDF (unit Jacobian: s23 = sumM2 - s12 - s13)
     {
@@ -847,11 +986,11 @@ int main()
     if (use_variable_X_mass)
     {
       double m_evt = EvtPDL::getMass(theId);
-      for (int tries = 0; tries < 1000 && m_evt <= m_thresh_D0D0Bpi0; ++tries)
+      for (int tries = 0; tries < 1000 && m_evt <= m_thresh_X; ++tries)
       {
         m_evt = EvtPDL::getMass(theId);
       }
-      if (m_evt <= m_thresh_D0D0Bpi0) m_evt = mass;
+      if (m_evt <= m_thresh_X) m_evt = mass;
       pInit_evt.set(m_evt, 0.0, 0.0, 0.0);
     }
     EvtParticle* const baseParticle = EvtParticleFactory::particleFactory(theId, pInit_evt);
@@ -941,9 +1080,12 @@ int main()
     Delta_E = (p_X.mass() - (p_D0.get(0) + p_D0B.get(0))); // rest frame of the X
     Delta_m = (p_X.mass() - (p_D0 + p_D0B).mass()); // invariant
 
-    double cosangleD0D0B = p_D0.dot(p_D0B) / (pmag_D0 * pmag_D0B);
-    double cosangleD0pi0 = p_D0.dot(p_pi0) / (pmag_D0 * pmag_pi0);
-    double cosangleD0Bpi0 = p_D0B.dot(p_pi0) / (pmag_D0B * pmag_pi0);
+    double cosangleD0D0B = (pmag_D0 > 0.0 && pmag_D0B > 0.0)
+        ? std::max(-1.0, std::min(1.0, p_D0.dot(p_D0B) / (pmag_D0 * pmag_D0B))) : 0.0;
+    double cosangleD0pi0 = (pmag_D0 > 0.0 && pmag_pi0 > 0.0)
+        ? std::max(-1.0, std::min(1.0, p_D0.dot(p_pi0) / (pmag_D0 * pmag_pi0))) : 0.0;
+    double cosangleD0Bpi0 = (pmag_D0B > 0.0 && pmag_pi0 > 0.0)
+        ? std::max(-1.0, std::min(1.0, p_D0B.dot(p_pi0) / (pmag_D0B * pmag_pi0))) : 0.0;
 
     CosTh_D0D0B = cosangleD0D0B;
     CosTh_D0pi0 = cosangleD0pi0;
@@ -973,50 +1115,59 @@ int main()
 
     if (i == 0)
     {
-		if (matchGamma)
-		{
-			  for (int ii=0; ii<m; ii++)
-			  {
-				h_DalitzPlot[ii] = new TH2D(TString::Format("h_DalitzPlot_%d", ii), "", 300, 3.435, 4.035, 300, 3.435, 4.035);
-				h_DalitzPlotE[ii] = new TH2D(TString::Format("h_DalitzPlotE_%d", ii), "", 300, 3.932, 4.032, 300, 3.932, 4.032);
-				h_DalitzPlot2[ii] = new TH2D(TString::Format("h_DalitzPlot2_%d", ii), "", 300, 3.435, 4.035, 280, 13.90, 15.00);
-				h_cosangleD0D0B[ii] = new TH1D(TString::Format("h_cosangleD0D0B_%d", ii), "", 110, -1.1, 1.1);
-				h_cosangleD0pi0[ii] = new TH1D(TString::Format("h_cosangleD0pi0_%d", ii), "", 110, -1.1, 1.1);
-				h_cosangleD0Bpi0[ii] = new TH1D(TString::Format("h_cosangleD0Bpi0_%d", ii), "", 110, -1.1, 1.1);
-				h_pmag_D0[ii] = new TH1D(TString::Format("h_pmag_D0_%d", ii), "", 130, 0, 0.130);
-				h_pmag_D0B[ii] = new TH1D(TString::Format("h_pmag_D0B_%d", ii), "", 130, 0, 0.130);
-				h_pmag_pi0[ii] = new TH1D(TString::Format("h_pmag_pi0_%d", ii), "", 150, 0, 0.060);
-			  }
-		}
-        else
+      // Note: diagnostic h_* histograms are booked once at i == 0 using matchGamma of the
+      // first event, so they assume the .dec file does not mix pi0 and gamma modes in one job.
+      const double M_hist_max = use_variable_X_mass
+          ? std::max(mass, EvtPDL::getMaxMass(theId))
+          : mass;
+      const double mD0_h   = EvtPDL::getMeanMass(EvtPDL::getId("D0"));
+      const double mD0B_h  = EvtPDL::getMeanMass(EvtPDL::getId("anti-D0"));
+
+      if (matchGamma)
+      {
+        const double s12_hi_g = std::max(4.035, (M_hist_max - mD0B_h) * (M_hist_max - mD0B_h) + 0.005);
+        const double s13_hi_g = std::max(15.00, M_hist_max * M_hist_max + 0.005);
+        const double E1_max_g = (M_hist_max * M_hist_max + mD0_h * mD0_h - mD0B_h * mD0B_h) / (2.0 * M_hist_max);
+        const double E2_max_g = (M_hist_max * M_hist_max - (mD0_h + mD0B_h) * (mD0_h + mD0B_h)) / (2.0 * M_hist_max);
+        const double pD_hi_g  = std::max(0.55, 1.05 * std::sqrt(std::max(0.0, E1_max_g * E1_max_g - mD0_h * mD0_h)));
+        const double pg_hi_g  = std::max(0.15, 1.05 * std::max(0.0, E2_max_g));
+
+        for (int ii=0; ii<m; ii++)
         {
-                    const double M_hist_max = use_variable_X_mass
-                        ? std::max(mass, EvtPDL::getMaxMass(theId))
-                        : mass;
-                    const double mD0_h   = EvtPDL::getMeanMass(EvtPDL::getId("D0"));
-                    const double mpi0_h  = EvtPDL::getMeanMass(EvtPDL::getId("pi0"));
-                    const double mD0B_h  = EvtPDL::getMeanMass(EvtPDL::getId("anti-D0"));
-
-                    const double s12_hi_h = std::max(4.035, (M_hist_max - mD0B_h) * (M_hist_max - mD0B_h) + 0.005);
-                    const double s13_hi_h = std::max(13.97, (M_hist_max - mpi0_h) * (M_hist_max - mpi0_h) + 0.005);
-                    const double E1_max_h = (M_hist_max * M_hist_max + mD0_h * mD0_h - (mpi0_h + mD0B_h) * (mpi0_h + mD0B_h)) / (2.0 * M_hist_max);
-                    const double E2_max_h = (M_hist_max * M_hist_max + mpi0_h * mpi0_h - (mD0_h + mD0B_h) * (mD0_h + mD0B_h)) / (2.0 * M_hist_max);
-                    const double pD_hi_h  = std::max(0.13, 1.05 * std::sqrt(std::max(0.0, E1_max_h * E1_max_h - mD0_h * mD0_h)));
-                    const double ppi_hi_h = std::max(0.06, 1.05 * std::sqrt(std::max(0.0, E2_max_h * E2_max_h - mpi0_h * mpi0_h)));
-
-                    for (int ii=0; ii<m; ii++)
-                    {
-                        h_DalitzPlot[ii] = new TH2D(TString::Format("h_DalitzPlot_%d", ii), "", 300, 3.995, s12_hi_h, 300, 3.995, s12_hi_h);
-                        h_DalitzPlotE[ii] = new TH2D(TString::Format("h_DalitzPlotE_%d", ii), "", 300, 4.017, 4.032, 300, 4.017, 4.032);
-                        h_DalitzPlot2[ii] = new TH2D(TString::Format("h_DalitzPlot2_%d", ii), "", 300, 3.995, s12_hi_h, 280, 13.90, s13_hi_h);
-                        h_cosangleD0D0B[ii] = new TH1D(TString::Format("h_cosangleD0D0B_%d", ii), "", 110, -1.1, 1.1);
-                        h_cosangleD0pi0[ii] = new TH1D(TString::Format("h_cosangleD0pi0_%d", ii), "", 110, -1.1, 1.1);
-                        h_cosangleD0Bpi0[ii] = new TH1D(TString::Format("h_cosangleD0Bpi0_%d", ii), "", 110, -1.1, 1.1);
-                        h_pmag_D0[ii] = new TH1D(TString::Format("h_pmag_D0_%d", ii), "", 130, 0, pD_hi_h);
-                        h_pmag_D0B[ii] = new TH1D(TString::Format("h_pmag_D0B_%d", ii), "", 130, 0, pD_hi_h);
-                        h_pmag_pi0[ii] = new TH1D(TString::Format("h_pmag_pi0_%d", ii), "", 150, 0, ppi_hi_h);
-                    }
+          h_DalitzPlot[ii] = new TH2D(TString::Format("h_DalitzPlot_%d", ii), "", 300, 3.435, s12_hi_g, 300, 3.435, s12_hi_g);
+          h_DalitzPlotE[ii] = new TH2D(TString::Format("h_DalitzPlotE_%d", ii), "", 300, 3.932, 4.032, 300, 3.932, 4.032);
+          h_DalitzPlot2[ii] = new TH2D(TString::Format("h_DalitzPlot2_%d", ii), "", 300, 3.435, s12_hi_g, 280, 13.90, s13_hi_g);
+          h_cosangleD0D0B[ii] = new TH1D(TString::Format("h_cosangleD0D0B_%d", ii), "", 110, -1.1, 1.1);
+          h_cosangleD0pi0[ii] = new TH1D(TString::Format("h_cosangleD0pi0_%d", ii), "", 110, -1.1, 1.1);
+          h_cosangleD0Bpi0[ii] = new TH1D(TString::Format("h_cosangleD0Bpi0_%d", ii), "", 110, -1.1, 1.1);
+          h_pmag_D0[ii] = new TH1D(TString::Format("h_pmag_D0_%d", ii), "", 130, 0, pD_hi_g);
+          h_pmag_D0B[ii] = new TH1D(TString::Format("h_pmag_D0B_%d", ii), "", 130, 0, pD_hi_g);
+          h_pmag_pi0[ii] = new TH1D(TString::Format("h_pmag_pi0_%d", ii), "", 150, 0, pg_hi_g);
         }
+      }
+      else
+      {
+        const double mpi0_h  = EvtPDL::getMeanMass(EvtPDL::getId("pi0"));
+        const double s12_hi_h = std::max(4.035, (M_hist_max - mD0B_h) * (M_hist_max - mD0B_h) + 0.005);
+        const double s13_hi_h = std::max(13.97, (M_hist_max - mpi0_h) * (M_hist_max - mpi0_h) + 0.005);
+        const double E1_max_h = (M_hist_max * M_hist_max + mD0_h * mD0_h - (mpi0_h + mD0B_h) * (mpi0_h + mD0B_h)) / (2.0 * M_hist_max);
+        const double E2_max_h = (M_hist_max * M_hist_max + mpi0_h * mpi0_h - (mD0_h + mD0B_h) * (mD0_h + mD0B_h)) / (2.0 * M_hist_max);
+        const double pD_hi_h  = std::max(0.13, 1.05 * std::sqrt(std::max(0.0, E1_max_h * E1_max_h - mD0_h * mD0_h)));
+        const double ppi_hi_h = std::max(0.06, 1.05 * std::sqrt(std::max(0.0, E2_max_h * E2_max_h - mpi0_h * mpi0_h)));
+
+        for (int ii=0; ii<m; ii++)
+        {
+          h_DalitzPlot[ii] = new TH2D(TString::Format("h_DalitzPlot_%d", ii), "", 300, 3.995, s12_hi_h, 300, 3.995, s12_hi_h);
+          h_DalitzPlotE[ii] = new TH2D(TString::Format("h_DalitzPlotE_%d", ii), "", 300, 4.017, 4.032, 300, 4.017, 4.032);
+          h_DalitzPlot2[ii] = new TH2D(TString::Format("h_DalitzPlot2_%d", ii), "", 300, 3.995, s12_hi_h, 280, 13.90, s13_hi_h);
+          h_cosangleD0D0B[ii] = new TH1D(TString::Format("h_cosangleD0D0B_%d", ii), "", 110, -1.1, 1.1);
+          h_cosangleD0pi0[ii] = new TH1D(TString::Format("h_cosangleD0pi0_%d", ii), "", 110, -1.1, 1.1);
+          h_cosangleD0Bpi0[ii] = new TH1D(TString::Format("h_cosangleD0Bpi0_%d", ii), "", 110, -1.1, 1.1);
+          h_pmag_D0[ii] = new TH1D(TString::Format("h_pmag_D0_%d", ii), "", 130, 0, pD_hi_h);
+          h_pmag_D0B[ii] = new TH1D(TString::Format("h_pmag_D0B_%d", ii), "", 130, 0, pD_hi_h);
+          h_pmag_pi0[ii] = new TH1D(TString::Format("h_pmag_pi0_%d", ii), "", 150, 0, ppi_hi_h);
+        }
+      }
     }
     h_DalitzPlot[0]->Fill(s_D0pi0, s_D0Bpi0);
     h_DalitzPlotE[0]->Fill(s_D0pi0, s_D0Bpi0);
@@ -1161,11 +1312,12 @@ int main()
       }
       canvasAll->Update();
       // canvasAll->ls();
-      TH1 *hist_x;
-      hist_x = (TH1*)canvasAll->GetPrimitive( ("h_"+TString(mycopy->At(j)->GetName())).Data() ) ;
-      TPaveStats *stat_canvasAll = (TPaveStats*)(hist_x->FindObject("stats"));
-      stat_canvasAll->SetX1NDC(0.85); stat_canvasAll->SetX2NDC(0.95);
-      stat_canvasAll->SetY1NDC(0.85); stat_canvasAll->SetY2NDC(0.95);
+      TH1 *hist_x = (TH1*)canvasAll->GetPrimitive( ("h_"+TString(mycopy->At(j)->GetName())).Data() ) ;
+      TPaveStats *stat_canvasAll = hist_x ? (TPaveStats*)(hist_x->FindObject("stats")) : nullptr;
+      if (stat_canvasAll) {
+        stat_canvasAll->SetX1NDC(0.85); stat_canvasAll->SetX2NDC(0.95);
+        stat_canvasAll->SetY1NDC(0.85); stat_canvasAll->SetY2NDC(0.95);
+      }
       canvasAll->Print(TString::Format("XtoD0Dbar0pi0_%d.pdf", ii));
     }
 
