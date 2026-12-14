@@ -192,6 +192,11 @@ int main()
   // disabled by default since makeXtoD0Dbar0pi0plots.C handles plotting from XtoD0Dbar0pi0.root.
   const bool make_pdf_plots = false;
 
+  // Set true to sample X_1(3872) mass per event from EvtPDL::getMass(theId) (using its evt.pdl width)
+  // instead of fixed nominal mass. Note: h_ModelPDF_* and X_ModelPDF assume fixed nominal mass and
+  // are automatically skipped when use_variable_X_mass == true.
+  const bool use_variable_X_mass = false;
+
   // Deterministic, noise-free Model-PDF histograms (evaluated on a 2D sub-grid in Dalitz space)
   const bool make_model_hists = true;
   const int model_dalitz_bins = 600;     // 600x600 high-resolution 2D Dalitz grid
@@ -227,8 +232,11 @@ int main()
   // Set up the parent particle [decay via Model]
   const EvtId theId = EvtPDL::getId("X_1(3872)");
   const double mass = EvtPDL::getMeanMass(theId);
-  //  const EvtVector4R pInit(EvtPDL::getMass(theId), 0.0, 0.0, 0.0); // Generates a mass according to a simple non-relativistic Breit-Wigner shape.
-  const EvtVector4R pInit(mass, 0.0, 0.0, 0.0); // Returns the nominal mass.
+  const EvtVector4R pInit(mass, 0.0, 0.0, 0.0); // Nominal mass (used when use_variable_X_mass == false)
+  const double m_thresh_D0D0Bpi0 = EvtPDL::getMeanMass(EvtPDL::getId("D0"))
+                                 + EvtPDL::getMeanMass(EvtPDL::getId("pi0"))
+                                 + EvtPDL::getMeanMass(EvtPDL::getId("anti-D0"))
+                                 + 1.0e-5; // 10 keV above threshold (clears pi0 width)
   std::cout << "theID: " << theId << "   " << "mass: " << mass << std::endl;
 
   // Set up the parent particle [decay to PHSP only, for projections]
@@ -344,7 +352,12 @@ int main()
 
   // Locate active EvtXtoD0D0Bpi0 model instance for deterministic Model-PDF / optional weighted tree
   EvtXtoD0D0Bpi0* activeXModel = nullptr;
-  {
+  if (use_variable_X_mass) {
+    if (make_model_hists || make_model_tree) {
+      std::cout << "Note: use_variable_X_mass is true; skipping fixed-mass Model-PDF histograms "
+                << "and X_ModelPDF tree." << std::endl;
+    }
+  } else {
     const int ipar_X = theId.getAlias();
     const int nModes_X = EvtDecayTable::getInstance()->getNMode(ipar_X);
     for (int imode = 0; imode < nModes_X; ++imode) {
@@ -352,10 +365,10 @@ int main()
       activeXModel = dynamic_cast<EvtXtoD0D0Bpi0*>(dec);
       if (activeXModel) break;
     }
-  }
-  if ((make_model_hists || make_model_tree) && !activeXModel) {
-    std::cout << "Note: X_1(3872) is not configured with X_D0D0BPI0 in XtoD0Dbar0pi0.dec; "
-              << "skipping Model-PDF histograms and X_ModelPDF tree." << std::endl;
+    if ((make_model_hists || make_model_tree) && !activeXModel) {
+      std::cout << "Note: X_1(3872) is not configured with X_D0D0BPI0 in XtoD0Dbar0pi0.dec; "
+                << "skipping Model-PDF histograms and X_ModelPDF tree." << std::endl;
+    }
   }
 
   // Deterministic, noise-free Model-PDF 2D & 1D histograms
@@ -821,33 +834,48 @@ int main()
   clock_t tStart = clock();
 
   const unsigned int nevents = 3000000;
+  const unsigned int printStride = std::max(1u, nevents / 10);
   long unsigned int D0count = 0;
   long unsigned int Dst0count = 0;
   long unsigned int Dst0Bcount = 0;
   for( unsigned int i=0; i<nevents; ++i )
   {
-	//std::cout << "for" << std::endl;
-	if (i%int(nevents/10) == 0) std::cout << i << " of " << nevents << " events generated" << std::endl;
-	EvtParticle* const baseParticle = EvtParticleFactory::particleFactory(theId, pInit);
+    const bool printProgress = (i % printStride == 0);
+    //std::cout << "for" << std::endl;
+    if (printProgress) std::cout << i << " of " << nevents << " events generated" << std::endl;
+    EvtVector4R pInit_evt = pInit;
+    if (use_variable_X_mass)
+    {
+      double m_evt = EvtPDL::getMass(theId);
+      for (int tries = 0; tries < 1000 && m_evt <= m_thresh_D0D0Bpi0; ++tries)
+      {
+        m_evt = EvtPDL::getMass(theId);
+      }
+      if (m_evt <= m_thresh_D0D0Bpi0) m_evt = mass;
+      pInit_evt.set(m_evt, 0.0, 0.0, 0.0);
+    }
+    EvtParticle* const baseParticle = EvtParticleFactory::particleFactory(theId, pInit_evt);
 
 	//std::cout << "fors" << std::endl;
     myGenerator.generateDecay(baseParticle);
 	//std::cout << "forw" << std::endl;
 
-    if (i%int(nevents/10) == 0) {
+    if (printProgress) {
     const EvtId theIdDst = EvtPDL::getId("D*0");
     const double minmassDst = EvtPDL::getMinMass(theIdDst);
     const double maxmassDst = EvtPDL::getMaxMass(theIdDst);
     std::cout << "D* min mass: " << minmassDst  << " D* max mass: " << maxmassDst << "\n";
     }
 
-    if (i%int(nevents/10) == 0) std::cout << " event generated" << std::endl;
+    if (printProgress) std::cout << " event generated" << std::endl;
 
     bool matchD0    = (baseParticle->getDaug(0)->getName() == "D0");
     bool matchDst0  = (baseParticle->getDaug(0)->getName() == "D*0");
     bool matchDst0B = (baseParticle->getDaug(0)->getName() == "anti-D*0");
 
-    bool matchGamma = ((baseParticle->getDaug(1)->getName() == "gamma") || (baseParticle->getDaug(0)->getDaug(1)->getName() == "gamma")  );
+    bool matchGamma = (baseParticle->getNDaug() > 1 && baseParticle->getDaug(1)->getName() == "gamma")
+                   || ((matchDst0 || matchDst0B) && baseParticle->getDaug(0)->getNDaug() > 1
+                       && baseParticle->getDaug(0)->getDaug(1)->getName() == "gamma");
 
     EvtVector4R p_X;
     EvtVector4R p_D0; 
@@ -885,7 +913,7 @@ int main()
       std::cerr << "Should not have ended up here." << std::endl;
     }
 
-    if (i%int(nevents/10) == 0) std::cout << " stage 2" << std::endl;
+    if (printProgress) std::cout << " stage 2" << std::endl;
 
     px_D0 =  p_D0.get(1);
     py_D0 =  p_D0.get(2);
@@ -921,7 +949,7 @@ int main()
     CosTh_D0pi0 = cosangleD0pi0;
     CosTh_D0Bpi0 = cosangleD0Bpi0;
 
-    if (i%int(nevents/10) == 0) std::cout << " stage 3" << std::endl;
+    if (printProgress) std::cout << " stage 3" << std::endl;
 
     if (nevents <= 50) // only make full printout for tiny samples
     {
@@ -936,12 +964,12 @@ int main()
 
     baseParticle->deleteTree();
 
-    if (i%int(nevents/10) == 0) std::cout << " stage 4" << std::endl;
+    if (printProgress) std::cout << " stage 4" << std::endl;
 
     roottree->Fill();
 
-    if (i%int(nevents/10) == 0)  std::cout << "match" << matchGamma << std::endl;
-    if (i%int(nevents/10) == 0)  std::cout << "i" << i << std::endl;
+    if (printProgress)  std::cout << "match" << matchGamma << std::endl;
+    if (printProgress)  std::cout << "i" << i << std::endl;
 
     if (i == 0)
     {
@@ -987,7 +1015,7 @@ int main()
     h_cosangleD0pi0[0]->Fill(cosangleD0pi0);
     h_cosangleD0Bpi0[0]->Fill(cosangleD0Bpi0);
     
-    if (i%int(nevents/10) == 0) std::cout << " stage 5" << std::endl;
+    if (printProgress) std::cout << " stage 5" << std::endl;
 
     for (int ii=1; ii<m; ii++)
     {
@@ -1015,9 +1043,9 @@ int main()
         h_cosangleD0pi0[ii]->Fill(cosangleD0pi0);
         h_cosangleD0Bpi0[ii]->Fill(cosangleD0Bpi0);
       }
-      if (i%int(nevents/10) == 0) std::cout << " stage 5-b" << std::endl;
+      if (printProgress) std::cout << " stage 5-b" << std::endl;
     }
-    if (i%int(nevents/10) == 0) std::cout << " stage 6" << std::endl;
+    if (printProgress) std::cout << " stage 6" << std::endl;
   }
   delete myRandomEngine;
 
