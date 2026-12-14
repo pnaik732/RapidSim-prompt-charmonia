@@ -988,22 +988,35 @@ int main()
 				h_pmag_pi0[ii] = new TH1D(TString::Format("h_pmag_pi0_%d", ii), "", 150, 0, 0.060);
 			  }
 		}
-		else
-		{
-			for (int ii=0; ii<m; ii++)
-			{
-				h_DalitzPlot[ii] = new TH2D(TString::Format("h_DalitzPlot_%d", ii), "", 300, 3.995, 4.035, 300, 3.995, 4.035);
-				h_DalitzPlotE[ii] = new TH2D(TString::Format("h_DalitzPlotE_%d", ii), "", 300, 4.017, 4.032, 300, 4.017, 4.032);
-				h_DalitzPlot2[ii] = new TH2D(TString::Format("h_DalitzPlot2_%d", ii), "", 300, 3.995, 4.035, 280, 13.90, 13.97);
-				h_cosangleD0D0B[ii] = new TH1D(TString::Format("h_cosangleD0D0B_%d", ii), "", 110, -1.1, 1.1);
-				h_cosangleD0pi0[ii] = new TH1D(TString::Format("h_cosangleD0pi0_%d", ii), "", 110, -1.1, 1.1);
-				h_cosangleD0Bpi0[ii] = new TH1D(TString::Format("h_cosangleD0Bpi0_%d", ii), "", 110, -1.1, 1.1);
-				h_pmag_D0[ii] = new TH1D(TString::Format("h_pmag_D0_%d", ii), "", 130, 0, 0.13);
-				h_pmag_D0B[ii] = new TH1D(TString::Format("h_pmag_D0B_%d", ii), "", 130, 0, 0.13);
-				h_pmag_pi0[ii] = new TH1D(TString::Format("h_pmag_pi0_%d", ii), "", 150, 0, 0.06);
+        else
+        {
+                    const double M_hist_max = use_variable_X_mass
+                        ? std::max(mass, EvtPDL::getMaxMass(theId))
+                        : mass;
+                    const double mD0_h   = EvtPDL::getMeanMass(EvtPDL::getId("D0"));
+                    const double mpi0_h  = EvtPDL::getMeanMass(EvtPDL::getId("pi0"));
+                    const double mD0B_h  = EvtPDL::getMeanMass(EvtPDL::getId("anti-D0"));
 
-			}
-		}
+                    const double s12_hi_h = std::max(4.035, (M_hist_max - mD0B_h) * (M_hist_max - mD0B_h) + 0.005);
+                    const double s13_hi_h = std::max(13.97, (M_hist_max - mpi0_h) * (M_hist_max - mpi0_h) + 0.005);
+                    const double E1_max_h = (M_hist_max * M_hist_max + mD0_h * mD0_h - (mpi0_h + mD0B_h) * (mpi0_h + mD0B_h)) / (2.0 * M_hist_max);
+                    const double E2_max_h = (M_hist_max * M_hist_max + mpi0_h * mpi0_h - (mD0_h + mD0B_h) * (mD0_h + mD0B_h)) / (2.0 * M_hist_max);
+                    const double pD_hi_h  = std::max(0.13, 1.05 * std::sqrt(std::max(0.0, E1_max_h * E1_max_h - mD0_h * mD0_h)));
+                    const double ppi_hi_h = std::max(0.06, 1.05 * std::sqrt(std::max(0.0, E2_max_h * E2_max_h - mpi0_h * mpi0_h)));
+
+                    for (int ii=0; ii<m; ii++)
+                    {
+                        h_DalitzPlot[ii] = new TH2D(TString::Format("h_DalitzPlot_%d", ii), "", 300, 3.995, s12_hi_h, 300, 3.995, s12_hi_h);
+                        h_DalitzPlotE[ii] = new TH2D(TString::Format("h_DalitzPlotE_%d", ii), "", 300, 4.017, 4.032, 300, 4.017, 4.032);
+                        h_DalitzPlot2[ii] = new TH2D(TString::Format("h_DalitzPlot2_%d", ii), "", 300, 3.995, s12_hi_h, 280, 13.90, s13_hi_h);
+                        h_cosangleD0D0B[ii] = new TH1D(TString::Format("h_cosangleD0D0B_%d", ii), "", 110, -1.1, 1.1);
+                        h_cosangleD0pi0[ii] = new TH1D(TString::Format("h_cosangleD0pi0_%d", ii), "", 110, -1.1, 1.1);
+                        h_cosangleD0Bpi0[ii] = new TH1D(TString::Format("h_cosangleD0Bpi0_%d", ii), "", 110, -1.1, 1.1);
+                        h_pmag_D0[ii] = new TH1D(TString::Format("h_pmag_D0_%d", ii), "", 130, 0, pD_hi_h);
+                        h_pmag_D0B[ii] = new TH1D(TString::Format("h_pmag_D0B_%d", ii), "", 130, 0, pD_hi_h);
+                        h_pmag_pi0[ii] = new TH1D(TString::Format("h_pmag_pi0_%d", ii), "", 150, 0, ppi_hi_h);
+                    }
+        }
     }
     h_DalitzPlot[0]->Fill(s_D0pi0, s_D0Bpi0);
     h_DalitzPlotE[0]->Fill(s_D0pi0, s_D0Bpi0);
